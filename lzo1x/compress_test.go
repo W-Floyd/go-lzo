@@ -4,55 +4,53 @@
 package lzo1x
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"flag"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/W-Floyd/go-lzo/internal/lzotest"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/golden.txt with what the program named by LZO_ORACLE says")
 
 const goldenFile = "testdata/golden.txt"
 
-func goldenInputs() []input {
-	all := generate([]int{3, 50, 239, 1000}, 0, 4)
-	all = append(all, generate([]int{4096}, 0, 16)...)
-	all = append(all, generate([]int{20000}, 0, 2)...)
-	all = append(all, quick(generate([]int{120000}, 0, 2))...)
+func goldenInputs() []lzotest.Input {
+	all := lzotest.Generate([]int{3, 50, 239, 1000}, 0, 4)
+	all = append(all, lzotest.Generate([]int{4096}, 0, 16)...)
+	all = append(all, lzotest.Generate([]int{20000}, 0, 2)...)
+	all = append(all, quick(lzotest.Generate([]int{120000}, 0, 2))...)
 	all = append(all, lastPair(65536), lastPair(65537), lastPair(65538))
 	// Input that is one literal run, at the limits of its encoding.
 	for _, n := range []int{1, 2, 3, 4, 18, 19, 237, 238, 239, 273, 274, 528, 529} {
-		all = append(all, input{fmt.Sprintf("noise-%d", n), symbols(256)(newRNG(n), n)})
+		all = append(all, lzotest.Input{Name: fmt.Sprintf("noise-%d", n), Data: lzotest.Symbols(256)(lzotest.NewRNG(n), n)})
 	}
 	return all
 }
 
 // quick leaves out the kinds with the longest chains, which when large would
 // take most of the time.
-func quick(all []input) []input {
-	return slices.DeleteFunc(all, func(in input) bool {
-		return strings.HasPrefix(in.name, "symbols") || strings.HasPrefix(in.name, "sparse")
+func quick(all []lzotest.Input) []lzotest.Input {
+	return slices.DeleteFunc(all, func(in lzotest.Input) bool {
+		return strings.HasPrefix(in.Name, "symbols") || strings.HasPrefix(in.Name, "sparse")
 	})
 }
 
 // lastPair ends in a match of 2 bytes. At 65537 bytes the search for it is the
 // first to need the stamps brought down.
-func lastPair(n int) input {
-	r := newRNG(n)
-	b := copyBack(r.noise(nil, n-9, 256), 100, 6)
-	b = copyBack(r.noise(b, 1, 256), 50, 2)
-	return input{fmt.Sprintf("lastpair-%d", n), b}
+func lastPair(n int) lzotest.Input {
+	r := lzotest.NewRNG(n)
+	b := lzotest.CopyBack(r.Noise(nil, n-9, 256), 100, 6)
+	b = lzotest.CopyBack(r.Noise(b, 1, 256), 50, 2)
+	return lzotest.Input{Name: fmt.Sprintf("lastpair-%d", n), Data: b}
 }
 
 func sum(b []byte) string {
@@ -81,12 +79,12 @@ func TestGolden(t *testing.T) {
 	}
 	eachLevel(t, func(t *testing.T, level int) {
 		for _, in := range all {
-			sums := want[in.name]
+			sums := want[in.Name]
 			if len(sums) != 9 {
-				t.Fatalf("%s: %d sums", in.name, len(sums))
+				t.Fatalf("%s: %d sums", in.Name, len(sums))
 			}
-			if sum(Compress(nil, in.data, level)) != sums[level-1] {
-				t.Errorf("%s: level %d differs", in.name, level)
+			if sum(Compress(nil, in.Data, level)) != sums[level-1] {
+				t.Errorf("%s: level %d differs", in.Name, level)
 			}
 		}
 	})
@@ -101,10 +99,10 @@ func eachLevel(t *testing.T, test func(t *testing.T, level int)) {
 	}
 }
 
-func writeGolden(t *testing.T, all []input) {
+func writeGolden(t *testing.T, all []lzotest.Input) {
 	lines := make([]string, len(all))
 	for i, in := range all {
-		lines[i] = in.name
+		lines[i] = in.Name
 	}
 	for level := 1; level <= 9; level++ {
 		for i, out := range oracle(t, level, all) {
@@ -117,9 +115,9 @@ func writeGolden(t *testing.T, all []input) {
 }
 
 func TestRoundTrip(t *testing.T) {
-	all := append(goldenInputs(), tiny(map[int]int{2: 9, 3: 6})...)
+	all := append(goldenInputs(), lzotest.Tiny(map[int]int{2: 9, 3: 6})...)
 	for n := range 600 {
-		all = append(all, input{fmt.Sprintf("constant-%d", n), make([]byte, n)})
+		all = append(all, lzotest.Input{Name: fmt.Sprintf("constant-%d", n), Data: make([]byte, n)})
 	}
 	eachLevel(t, func(t *testing.T, level int) {
 		for _, in := range all {
@@ -128,29 +126,29 @@ func TestRoundTrip(t *testing.T) {
 	})
 }
 
-func checkRoundTrip(t *testing.T, in input, level int) {
+func checkRoundTrip(t *testing.T, in lzotest.Input, level int) {
 	t.Helper()
 	prefix := []byte("kept")
-	out := Compress(prefix, in.data, level)
+	out := Compress(prefix, in.Data, level)
 	if !bytes.HasPrefix(out, prefix) {
-		t.Fatalf("%s: level %d lost the start of dst", in.name, level)
+		t.Fatalf("%s: level %d lost the start of dst", in.Name, level)
 	}
 	back, err := decompress(out[len(prefix):])
-	if err != nil || !bytes.Equal(back, in.data) {
-		t.Fatalf("%s: level %d does not round trip: %v", in.name, level, err)
+	if err != nil || !bytes.Equal(back, in.Data) {
+		t.Fatalf("%s: level %d does not round trip: %v", in.Name, level, err)
 	}
-	if back, err = Decompress(prefix, out[len(prefix):], len(in.data)); err != nil || !bytes.Equal(back[len(prefix):], in.data) {
-		t.Fatalf("%s: level %d does not round trip with Decompress: %v", in.name, level, err)
+	if back, err = Decompress(prefix, out[len(prefix):], len(in.Data)); err != nil || !bytes.Equal(back[len(prefix):], in.Data) {
+		t.Fatalf("%s: level %d does not round trip with Decompress: %v", in.Name, level, err)
 	}
 }
 
 // Results must not depend on what the finder did before.
 func TestReuse(t *testing.T) {
 	f := newFinder()
-	for _, in := range quick(generate([]int{2, 300, 4096, 30000, 65534, 65535, 65536, 65537, 100000}, 50, 1)) {
+	for _, in := range quick(lzotest.Generate([]int{2, 300, 4096, 30000, 65534, 65535, 65536, 65537, 100000}, 50, 1)) {
 		for _, level := range []int{1, 5, 8, 9} {
-			if !bytes.Equal(parseWith(f, in.data, level), parseWith(newFinder(), in.data, level)) {
-				t.Errorf("%s: level %d differs with a used finder", in.name, level)
+			if !bytes.Equal(parseWith(f, in.Data, level), parseWith(newFinder(), in.Data, level)) {
+				t.Errorf("%s: level %d differs with a used finder", in.Name, level)
 			}
 		}
 	}
@@ -163,14 +161,14 @@ func parseWith(f *finder, src []byte, level int) []byte {
 }
 
 func TestConcurrent(t *testing.T) {
-	all := generate([]int{4096}, 70, 2)
+	all := lzotest.Generate([]int{4096}, 70, 2)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
 			for _, in := range all {
-				back, err := Decompress(nil, Compress(nil, in.data, 8), len(in.data))
-				if err != nil || !bytes.Equal(back, in.data) {
-					t.Errorf("%s: does not round trip: %v", in.name, err)
+				back, err := Decompress(nil, Compress(nil, in.Data, 8), len(in.Data))
+				if err != nil || !bytes.Equal(back, in.Data) {
+					t.Errorf("%s: does not round trip: %v", in.Name, err)
 				}
 			}
 		})
@@ -179,7 +177,7 @@ func TestConcurrent(t *testing.T) {
 }
 
 func TestAllocations(t *testing.T) {
-	src := words(newRNG(0), 4096)
+	src := lzotest.Words(lzotest.NewRNG(0), 4096)
 	dst := Compress(nil, src, 8)
 	// The pool may be emptied by a collection, so allow for a rare one.
 	if n := testing.AllocsPerRun(1000, func() { dst = Compress(dst[:0], src, 8) }); n >= 1 {
@@ -201,11 +199,11 @@ func TestLevelOutOfRange(t *testing.T) {
 }
 
 func FuzzRoundTrip(f *testing.F) {
-	for _, in := range generate([]int{40, 700}, 0, 1) {
-		f.Add(in.data, 8)
+	for _, in := range lzotest.Generate([]int{40, 700}, 0, 1) {
+		f.Add(in.Data, 8)
 	}
 	f.Fuzz(func(t *testing.T, data []byte, level int) {
-		checkRoundTrip(t, input{"fuzz", data}, int(uint(level)%9)+1)
+		checkRoundTrip(t, lzotest.Input{Name: "fuzz", Data: data}, int(uint(level)%9)+1)
 	})
 }
 
@@ -222,23 +220,23 @@ func TestOracle(t *testing.T) {
 	}
 	seed, seeds := number("LZO_SEED", 1000), number("LZO_SEEDS", 1)
 
-	runs := generate([]int{0}, 0, 1)
+	runs := lzotest.Generate([]int{0}, 0, 1)
 	for n := range 700 {
-		runs = append(runs, input{fmt.Sprintf("noise-%d", n), symbols(256)(newRNG(seed+n), n)})
+		runs = append(runs, lzotest.Input{Name: fmt.Sprintf("noise-%d", n), Data: lzotest.Symbols(256)(lzotest.NewRNG(seed+n), n)})
 	}
 	for n := range 6500 {
-		runs = append(runs, input{fmt.Sprintf("constant-%d", n), make([]byte, n)})
+		runs = append(runs, lzotest.Input{Name: fmt.Sprintf("constant-%d", n), Data: make([]byte, n)})
 	}
 	groups := []struct {
 		name string
-		all  []input
+		all  []lzotest.Input
 	}{
-		{"tiny", tiny(map[int]int{2: 14, 3: 9, 4: 7})},
+		{"tiny", lzotest.Tiny(map[int]int{2: 14, 3: 9, 4: 7})},
 		{"runs", runs},
-		{"short", generate([]int{10, 30, 100, 300, 1000}, seed, 60*seeds)},
-		{"blocks", generate([]int{4096}, seed, 200*seeds)},
-		{"large", generate([]int{17000, 40000, 70000, 200000}, seed, 4*seeds)},
-		{"huge", generate([]int{500000}, seed, seeds)},
+		{"short", lzotest.Generate([]int{10, 30, 100, 300, 1000}, seed, 60*seeds)},
+		{"blocks", lzotest.Generate([]int{4096}, seed, 200*seeds)},
+		{"large", lzotest.Generate([]int{17000, 40000, 70000, 200000}, seed, 4*seeds)},
+		{"huge", lzotest.Generate([]int{500000}, seed, seeds)},
 		{"pairs", pairBlocks(t)},
 	}
 	for _, g := range groups {
@@ -247,9 +245,9 @@ func TestOracle(t *testing.T) {
 				t.Parallel()
 				wrong := 0
 				for i, want := range oracle(t, level, g.all) {
-					if !bytes.Equal(Compress(nil, g.all[i].data, level), want) {
+					if !bytes.Equal(Compress(nil, g.all[i].Data, level), want) {
 						if wrong++; wrong <= 5 {
-							t.Errorf("%s differs", g.all[i].name)
+							t.Errorf("%s differs", g.all[i].Name)
 						}
 					}
 				}
@@ -260,50 +258,9 @@ func TestOracle(t *testing.T) {
 }
 
 // oracle runs the real library, one process for all inputs of a level.
-func oracle(t *testing.T, level int, all []input) [][]byte {
+func oracle(t *testing.T, level int, all []lzotest.Input) [][]byte {
 	t.Helper()
-	cmd := exec.Command(os.Getenv("LZO_ORACLE"), strconv.Itoa(level))
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() {
-		w := bufio.NewWriter(stdin)
-		for _, in := range all {
-			binary.Write(w, binary.LittleEndian, uint32(len(in.data)))
-			w.Write(in.data)
-		}
-		w.Flush()
-		stdin.Close()
-	}()
-	r := bufio.NewReader(stdout)
-	outs := make([][]byte, len(all))
-	for i := range outs {
-		if outs[i], err = record(r); err != nil {
-			t.Fatalf("answer %d of the oracle: %v", i, err)
-		}
-	}
-	if err := cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
-	return outs
-}
-
-func record(r io.Reader) ([]byte, error) {
-	var n uint32
-	if err := binary.Read(r, binary.LittleEndian, &n); err != nil {
-		return nil, err
-	}
-	b := make([]byte, n)
-	_, err := io.ReadFull(r, b)
-	return b, err
+	return lzotest.Oracle(t, all, os.Getenv("LZO_ORACLE"), strconv.Itoa(level))
 }
 
 type pair struct{ plain, packed []byte }
@@ -319,11 +276,11 @@ func readPairs(t testing.TB) (all []pair) {
 			t.Fatal(err)
 		}
 		for r := bytes.NewReader(b); r.Len() > 0; {
-			plain, err := record(r)
+			plain, err := lzotest.Record(r)
 			if err != nil {
 				t.Fatal(err)
 			}
-			packed, err := record(r)
+			packed, err := lzotest.Record(r)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -333,10 +290,10 @@ func readPairs(t testing.TB) (all []pair) {
 	return all
 }
 
-func pairBlocks(t *testing.T) (all []input) {
+func pairBlocks(t *testing.T) (all []lzotest.Input) {
 	for i, p := range readPairs(t) {
 		if i%7 == 0 {
-			all = append(all, input{fmt.Sprintf("pair-%d", i), p.plain})
+			all = append(all, lzotest.Input{Name: fmt.Sprintf("pair-%d", i), Data: p.plain})
 		}
 	}
 	return all
@@ -366,13 +323,13 @@ type benchmarkSet struct {
 
 func benchmarkSets(b *testing.B) (sets []benchmarkSet) {
 	var blocks, pairs [][]byte
-	for _, in := range generate([]int{4096}, 0, 16) {
-		blocks = append(blocks, in.data)
+	for _, in := range lzotest.Generate([]int{4096}, 0, 16) {
+		blocks = append(blocks, in.Data)
 	}
 	for _, p := range readPairs(b) {
 		pairs = append(pairs, p.plain)
 	}
-	large := [][]byte{mixed(newRNG(1), 1<<20)}
+	large := [][]byte{lzotest.Mixed(lzotest.NewRNG(1), 1<<20)}
 	for _, set := range []benchmarkSet{{"4K", blocks, 0}, {"1M", large, 0}, {"pairs", pairs, 0}} {
 		if len(set.all) == 0 {
 			continue
