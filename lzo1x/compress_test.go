@@ -19,7 +19,7 @@ import (
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
 )
 
-var update = flag.Bool("update", false, "rewrite the golden files with what the programs named by LZO_ORACLE, LZO_LINUX_ORACLE and LZO_LINUX_OLD_ORACLE say")
+var update = flag.Bool("update", false, "rewrite the golden files with what the programs named by LZO_ORACLE, LZO_LINUX_ORACLE and so on say")
 
 const goldenFile = "testdata/golden.txt"
 
@@ -193,7 +193,7 @@ func TestAllocations(t *testing.T) {
 
 func oneOfEach() []lzotest.Compressor {
 	level8 := func(dst, src []byte) []byte { return Compress(dst, src, 8) }
-	return append(linux(), lzotest.Compressor{Name: "8", Compress: level8})
+	return append(fast(), lzotest.Compressor{Name: "8", Compress: level8})
 }
 
 func TestLevelOutOfRange(t *testing.T) {

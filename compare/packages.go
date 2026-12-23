@@ -51,6 +51,10 @@ func woozymastaLevel(level int) func(dst, src []byte) []byte {
 var compressors = []compressor{
 	{"ours 999/1", ours(1)},
 	{"ours 999/8", ours(8)},
+	{"ours 1", func(dst, src []byte) []byte { return lzo1x.Compress1(dst[:0], src) }},
+	{"ours 1(11)", func(dst, src []byte) []byte { return lzo1x.Compress1v11(dst[:0], src) }},
+	{"ours 1(12)", func(dst, src []byte) []byte { return lzo1x.Compress1v12(dst[:0], src) }},
+	{"ours 1(15)", func(dst, src []byte) []byte { return lzo1x.Compress1v15(dst[:0], src) }},
 	{"ours Linux", func(dst, src []byte) []byte { return lzo1x.CompressLinux(dst[:0], src) }},
 	{"ours LinuxOld", func(dst, src []byte) []byte { return lzo1x.CompressLinuxOld(dst[:0], src) }},
 	{"rasky 1", func(_, src []byte) []byte { return rasky.Compress1X(src) }},

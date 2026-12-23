@@ -164,6 +164,7 @@ func groups(block, seed, seeds int) []group {
 		{"pages", GenerateZeros([]int{4096}, seed, 500*seeds)},
 		{"strings", strings},
 		{"trigrams", GenerateTrigrams([]int{100, 3000, 4096, 9000, 30000, 100000}, seed, 40*seeds)},
+		{"collisions", GenerateCollisions([]int{40, 100, 300, 4096, 50000}, seed, 300*seeds)},
 		{"ends", ends},
 		{"edges", GenerateZeros(edges, seed, 2*seeds)},
 		{"large", GenerateZeros([]int{17000, 40000, 70000, 200000, 500000}, seed, 2*seeds)},

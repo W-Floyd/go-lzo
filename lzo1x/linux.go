@@ -11,6 +11,8 @@ import (
 	"github.com/W-Floyd/go-lzo/internal/stream"
 )
 
+const blockSize = 49152
+
 // CompressLinux is Compress with the output of LZO1X-1 ("lzo") in Linux 3.9 and
 // later. The spare capacity of dst must not overlap src. It is safe for
 // concurrent use.
@@ -18,7 +20,7 @@ import (
 // The version number of a vendor's kernel does not settle which of
 // CompressLinux and CompressLinuxOld applies, so try both.
 func CompressLinux(dst, src []byte) []byte {
-	return stream.Compress(dst, src, 49152, false)
+	return stream.Compress[stream.Table13](dst, src, blockSize, false)
 }
 
 // CompressLinuxOld is Compress with the output of LZO1X-1 ("lzo") in Linux
@@ -30,6 +32,9 @@ func CompressLinux(dst, src []byte) []byte {
 //
 // A device's own output can differ on some blocks, because the kernel uses its
 // table again without clearing it. This is the output with a cleared table.
+//
+// It is also the output of LZO1X-1 in the LZO library up to 2.04, which does
+// the same.
 func CompressLinuxOld(dst, src []byte) []byte {
 	s := scanners.Get().(*scanner)
 	dst = s.compress(dst, src)

@@ -3,7 +3,10 @@
 
 package lzotest
 
-import "fmt"
+import (
+	"encoding/binary"
+	"fmt"
+)
 
 var (
 	edgeZeros = []int{1, 2, 3, 4, 5, 7, 8, 11, 12, 13, 19, 20, 27, 28, 260, 2050, 2051, 2052, 2054, 2055, 2056, 4102, 4106, 6153}
@@ -126,6 +129,35 @@ func GenerateTrigrams(sizes []int, seed, seeds int) (all []Input) {
 	for _, n := range sizes {
 		for s := seed; s < seed+seeds; s++ {
 			all = append(all, Input{Name: fmt.Sprintf("trigrams-%d-%d", n, s), Data: trigrams(NewRNG(s*1000+n), n)})
+		}
+	}
+	return all
+}
+
+// collisions has strings of 4 bytes met again after another one that has the
+// same entry only in tables of up to a certain size.
+func collisions(r *RNG, n int) (b []byte) {
+	const factor = 0x1824429d
+	inverse := uint32(1)
+	for range 5 {
+		inverse *= 2 - factor*inverse
+	}
+	gap := 1 + r.N(6)
+	for len(b) < n {
+		hash := uint32(r.next())
+		other := hash ^ 1<<(32-9-r.N(8)) // differs in bit 9 to 16 from the top
+		for _, h := range []uint32{hash, other, hash} {
+			b = binary.LittleEndian.AppendUint32(b, h*inverse)
+			b = NonZero(r, b, r.N(gap))
+		}
+	}
+	return b[:n]
+}
+
+func GenerateCollisions(sizes []int, seed, seeds int) (all []Input) {
+	for _, n := range sizes {
+		for s := seed; s < seed+seeds; s++ {
+			all = append(all, Input{Name: fmt.Sprintf("collisions-%d-%d", n, s), Data: collisions(NewRNG(s*1000+n), n)})
 		}
 	}
 	return all

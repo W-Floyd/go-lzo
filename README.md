@@ -1,14 +1,22 @@
 # go-lzo
 
 LZO in pure Go, MIT licensed. Package `lzo1x` compresses to LZO1X exactly as
-LZO 2.10's "999" compressor does, at levels 1 to 9: the same input gives the
-same bytes, so that data it compressed (the blocks of some
+the compressors of LZO 2.10 do, all of them: the same input gives the
+same bytes, so that data they compressed (the blocks of some
 UBIFS images, say) can be stored expanded and rebuilt.
 
 ```go
-out := lzo1x.Compress(nil, block, 8) // level 8 is lzo1x_999_compress
+out := lzo1x.Compress(nil, block, 8)  // LZO1X-999, levels 1 to 9; 8 is lzo1x_999_compress
+out := lzo1x.Compress1(nil, block)    // LZO1X-1, also miniLZO
+out := lzo1x.Compress1v11(nil, block) // LZO1X-1(11)
+out := lzo1x.Compress1v12(nil, block) // LZO1X-1(12)
+out := lzo1x.Compress1v15(nil, block) // LZO1X-1(15)
 block, err := lzo1x.Decompress(nil, out, 4096) // at most 4096 bytes
 ```
+
+The fast ones, LZO1X-1 and its variants, are those of LZO 2.07 and later, and of
+2.06 on x86-64. For LZO1X-1 up to 2.04 there is `CompressLinuxOld`;
+[other releases](lzo1x/SPEC-1.md#releases) can differ.
 
 It also has the kernel's own compressor, LZO1X-1 or plain "lzo", which was
 replaced once. Vendors copied the newer one into older kernels, so try both.
@@ -36,13 +44,10 @@ page, err := lzorle.Decompress(nil, out, 4096)
 
 LZO and the kernel are GPL. This was written without access to their source,
 from descriptions of the compressors' behaviour ([LZO1X-999](lzo1x/SPEC.md),
-LZO1X-1 in Linux [since 3.9](lzo1x/SPEC-LINUX.md) and
+[LZO1X-1](lzo1x/SPEC-1.md), LZO1X-1 in Linux [since 3.9](lzo1x/SPEC-LINUX.md) and
 [before](lzo1x/SPEC-LINUX-OLD.md), [LZO-RLE](lzorle/SPEC.md)) and the formats
 ([LZO1X](lzo1x/FORMAT.md), [LZO-RLE](lzorle/FORMAT.md)), and compared with the
 originals as black boxes.
-
-`CompressLinux` is also the LZO library's LZO1X-1(15). Not here yet: its LZO1X-1,
-1(11) and 1(12), whose output differs.
 
 [compare](compare/README.md) measures `lzo1x` against other Go packages and
 liblzo2.
@@ -55,5 +60,7 @@ reads records of `[u32le n][n bytes]` on stdin and answers each with
 LZO_ORACLE=/path/to/oracle go test ./lzo1x -run Oracle -v
 ```
 
-`LZO_LINUX_ORACLE` and `LZO_LINUX_OLD_ORACLE` are the same for the kernel's two
-compressors, and `LZORLE_ORACLE` for `./lzorle`, all without the level.
+`LZO_1_ORACLE`, `LZO_1_11_ORACLE`, `LZO_1_12_ORACLE` and `LZO_1_15_ORACLE` are the
+same for LZO1X-1 and its variants, `LZO_LINUX_ORACLE` and `LZO_LINUX_OLD_ORACLE`
+for the kernel's two compressors, and `LZORLE_ORACLE` for `./lzorle`, all without
+the level.

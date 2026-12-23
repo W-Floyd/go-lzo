@@ -12,27 +12,41 @@ const (
 	blockMargin = 20
 	minScan     = 32
 	maxZeros    = 2051
-	hashBits    = 13
+)
+
+// table is what a hash table may be, offsets from the start of a block. As a type
+// parameter its size is a constant to the compiler.
+type table interface {
+	Table11 | Table12 | Table13 | Table14
+}
+
+type (
+	Table11 = [1 << 11]uint16
+	Table12 = [1 << 12]uint16
+	Table13 = [1 << 13]uint16
+	Table14 = [1 << 14]uint16
 )
 
 // Compress is the kernel's compressor since 3.9, without a header: plain
-// LZO1X-1, or LZO-RLE, which also has a different block size.
-func Compress(dst, src []byte, blockSize int, rle bool) []byte {
+// LZO1X-1, or LZO-RLE, which also has a different block size. The library's
+// LZO1X-1 compressors are the same with other tables.
+func Compress[T table](dst, src []byte, blockSize int, rle bool) []byte {
 	w := Writer{Out: dst, Src: src}
 	for start := 0; len(src)-start > blockMargin; {
 		n := min(blockSize, len(src)-start)
 		if start-w.Done+n < minScan {
 			break
 		}
-		w.block(start, start+n, rle)
+		block[T](&w, start, start+n, rle)
 		start += n
 	}
 	return w.Finish()
 }
 
 // block writes the matches of Src[start:stop], and the zero runs for LZO-RLE.
-func (w *Writer) block(start, stop int, rle bool) {
-	var table [1 << hashBits]uint16 // offsets from start
+func block[T table](w *Writer, start, stop int, rle bool) {
+	var table T
+	shift := 33 - bits.Len(uint(len(table)))
 	src := w.Src[:stop]
 	end := stop - blockMargin
 	anchor := start
@@ -44,7 +58,7 @@ func (w *Writer) block(start, stop int, rle bool) {
 			length = countZeros(src[p : p+max(minMatch, min(maxZeros, end-p))])
 			w.Zeros(p, length)
 		} else {
-			entry := &table[v*0x1824429d>>(32-hashBits)]
+			entry := &table[v*0x1824429d>>shift]
 			q := start + int(*entry)
 			*entry = uint16(p - start)
 			if binary.LittleEndian.Uint32(src[q:]) != v {
