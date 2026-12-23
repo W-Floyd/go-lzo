@@ -152,6 +152,84 @@ func descending(r *RNG, n int) (b []byte) {
 	return b[:n]
 }
 
+// remembered meets strings of which a search has a step far off, one a byte
+// shorter near, and at the distance of the match just before one 2 bytes shorter
+// that agrees again where the far one ends, in some with one of these details
+// wrong. Cut is where one of the far ones starts.
+func remembered(r *RNG, n int) (b []byte, cut int) {
+	k := r.pick([]int{4, 16, 256, 256})
+	for len(b) < n {
+		type item struct {
+			s, t       []byte
+			size, held int
+		}
+		all := make([]item, 1+r.N(6))
+		for i := range all {
+			all[i] = item{r.Noise(nil, 14, k), r.Noise(nil, 4+r.N(3), k), 5 + r.N(5), 1 + r.N(2)}
+		}
+		lesser := func(x item) []byte {
+			c := append([]byte(nil), x.s...)
+			c[x.size-2]++
+			if r.N(4) == 0 {
+				c[x.size-1+r.N(2)]++
+			}
+			return c[:x.size+1+r.N(3)]
+		}
+		for _, x := range all {
+			if r.N(4) == 0 {
+				b = append(b, lesser(x)...)
+			}
+			b = append(append(b, x.t...), lesser(x)...)
+			if r.N(4) == 0 {
+				b = append(b, lesser(x)...)
+			}
+		}
+		for _, x := range all {
+			if r.N(4) > 0 { // so that the next is not searched
+				b = append(b, x.t[len(x.t)-2:]...)
+			}
+			if cut == 0 || r.N(4) == 0 {
+				cut = len(b)
+			}
+			b = r.Noise(append(b, x.s[:x.size]...), 1, 256)
+		}
+		b = append(b, make([]byte, r.pick([]int{1500, 1780, 1800, 1900}))...)
+		for _, x := range all {
+			b = r.Noise(append(b, x.s[:x.size-1]...), 1, 256)
+		}
+		between := r.Noise(nil, len(all), 256)
+		for i, x := range all {
+			b = r.Noise(append(append(b, between[i]), x.s[:x.held+1]...), 1, 256)
+		}
+		for i, x := range all {
+			b = append(append(append(b, x.t[:len(x.t)-1]...), between[i]), x.s[:x.size+r.N(4)]...)
+			b = r.Noise(b, r.N(3), 256)
+		}
+	}
+	return b, min(cut, len(b))
+}
+
+// GenerateRemembered makes inputs for lzo1z/SPEC.md, "Remembered matches".
+func GenerateRemembered(seed, seeds int) (all []Input) {
+	for s := seed; s < seed+seeds; s++ {
+		r := NewRNG(s)
+		b, _ := remembered(r, 1+r.N(4)*r.N(4000))
+		all = append(all, Input{fmt.Sprintf("remembered-%d", s), b})
+	}
+	return all
+}
+
+// RememberedChains has the match to remember as the last candidate within the
+// chain limits of levels 8 and 9, and as the first beyond.
+func RememberedChains() (all []Input) {
+	for _, n := range []int{2045, 2046, 4093, 4094} {
+		b := append([]byte("PQRS!abcZef"), bytes.Repeat([]byte("abcX"), n)...)
+		b = append(append(b, "RS!abcde1"...), make([]byte, 1774)...)
+		all = append(all, Input{Name: fmt.Sprintf("remembered-chain-%d", n), Data: append(b, "abcd2xab3PQRSxabcdef"...)})
+	}
+	return all
+}
+
 // GenerateClasses makes inputs for what LZO1Y and LZO1Z do in their own way.
 func GenerateClasses(sizes []int, seed, seeds int) (all []Input) {
 	for _, k := range []kind{{"classes", classes}, {"again", again}, {"descending", descending}} {
@@ -178,6 +256,7 @@ func levelGroups(seed, seeds int) []group {
 		{"short", Generate([]int{10, 30, 100, 300, 1000}, seed, 60*seeds)},
 		{"blocks", Generate([]int{4096}, seed, 200*seeds)},
 		{"classes", GenerateClasses([]int{4096, 9000, 25000, 70000}, seed, 200*seeds)},
+		{"remembered", GenerateRemembered(seed, 3000*seeds)},
 		{"large", Generate([]int{17000, 40000, 70000, 200000}, seed, 4*seeds)},
 		{"huge", Generate([]int{500000}, seed, seeds)},
 	}

@@ -269,6 +269,32 @@ walk:
 	return m
 }
 
+// remembers tells whether the latest search, at i, kept a match of some length
+// at a distance though it was no improvement (lzo1z/SPEC.md, "Remembered
+// matches"). It repeats the search, which is seldom needed.
+func (f *finder) remembers(i, chain, length, dist int) bool {
+	src := f.src
+	most := min(len(src)-i, maxMatch)
+	if length < 3 || dist == 0 || f.step(length).length > 0 || common(src, i-dist, i, min(most, length+1)) != length {
+		return false
+	}
+	best := 2
+	for d := int(f.links[uint16(i)]); d <= dist && chain > 0; chain-- {
+		c := i - d
+		l := common(src, c, i, most)
+		if l > best {
+			if l == most || l > int(f.own[uint16(c)]) {
+				return false
+			}
+			best = l
+		} else if l == length && l < best && src[c+best-1] == src[i+best-1] && src[c+best] == src[i+best] {
+			return d == dist // the nearest wins
+		}
+		d += int(f.links[uint16(c)])
+	}
+	return false
+}
+
 // common is the length, up to most, of what the strings at a and b share.
 func common(src []byte, a, b, most int) int {
 	x, y := src[a:a+most], src[b:b+most]

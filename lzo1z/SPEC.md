@@ -7,7 +7,7 @@ only LZO1Z compressor: there is no LZO1Z-1.
 It is LZO1X-999 with other class limits and a preference for the last distance. [../lzo1x/SPEC.md](../lzo1x/SPEC.md) is the
 description, with its terms, scope and levels 1..9 (the plain entry point is level 8 here too); this document gives
 the differences. Each section not named here was checked and holds unchanged: "Settings", "Limits" and "Match
-search", own lengths and steps included.
+search", but for what a search [remembers](#remembered-matches).
 
 The output is a function of the input and the level only.
 
@@ -37,9 +37,28 @@ Differences in bold. The first row that fits applies.
 The **cost takes no account of the repeat**. A match at distance Q that will be written in 1 byte has the cost of this
 table, 2 or 3.
 
+## Remembered matches
+
+At levels 8 and 9 a search keeps, besides its steps, some candidates that were no improvement. Let B be the length of the best match when
+a candidate is examined, and l the candidate's common length with position i, up to M. It is remembered, with l and its distance, if all of these hold:
+
+- 3 <= l < B
+- its bytes at offsets B-1 and B, counted from 0, equal those of position i. So l is at most B-2: the two
+  strings differ at offset l, then agree again at those two.
+- no step or remembered match of length l exists yet. So the nearest wins.
+
+Collisions are never remembered. A remembered match does not become the best, does not stop the search, and does not affect own lengths or
+chain limits. Candidates the search does not reach, because it stopped or its limit ran out, are not remembered.
+
+**So the stop on own length matters at level 9 too** in LZO1Z, not at 5 to 8 only: it must be made exactly where
+LZO1X-999's description has it.
+
+In the shortening rules "step" includes remembered matches. They can matter only when a result is shortened for the second time, in the row
+for distance Q: the first time, a remembered match has length L-2 at most, and one of L-2 is farther than D.
+
 ## Shortening (levels 8 and 9)
 
-The first rule that fits, once, with steps of the same search as in LZO1X-999:
+The first rule that fits, once, with steps of the same search as in LZO1X-999, and its remembered matches:
 
 | L | D | needed | becomes |
 |---|---|---|---|
@@ -55,8 +74,8 @@ fits it unless Q is over 1792.
 
 **Applying it twice can change the result again**, unlike in LZO1X-999 and LZO1Y-999. It matters, because the
 winner of a look-ahead is shortened there and once more when it is held (steps 3 and 2 of the parse). For example,
-a far match of 7 becomes the step of 6 at distance 1000, and then, held, the step of 5 at distance Q. Do both, each
-with the steps of the winner's own search. A result is never shortened more than twice.
+a far match of 7 becomes the step of 6 at distance 1000, and then, held, the step or remembered match of 5 at distance Q. Do both,
+each with what the winner's own search kept. A result is never shortened more than twice.
 
 ## Parse
 
@@ -114,6 +133,31 @@ The repeat is used at every level, but only levels 4 to 9 favour it.
 - What the parse does feeds back into searches in the same two ways as in LZO1X-999.
 - At most n + n/22 + 5 bytes are written, by reckoning; tests with inputs made for the purpose reached n + n/23.2. The
   library's own bound for buffers, n + n/16 + 67, is always enough.
+
+## Example: a remembered match
+
+`.*1774` is 1774 dots. Made by the library. The input, n = 1811, is these parts in a row:
+
+    PQR!abcZef  R!abcde1  .*1774  abcd2  xab3  PQRxabcdef
+
+| level | output |
+|---|---|
+| 8, 9 | `1b 50 51 52 21 61 62 63 5a 65 66 80 1c 01 64 65 31 2e 20 00 00 00 00 00 00 d2 00 00 7b ce 32 78 00 15 33 21 1c 21 78 5f 64 65 66 11 00 00` |
+| the same without remembering: **wrong** | `... 21 1c 21 78 60 32 65 66 11 00 00` |
+| 1 to 7 | `... 21 1c 20 40 18 21 1c 01 66 11 00 00` |
+
+After the last `PQR` is written, Q is 1801. The match held at `x` has length 3. The search at the last `a` has two steps of note, `abcd` at 13 and
+`abcde`, the best, at 1793. Then it examines `abcZef` at 1801: length 3, less than B = 5, but `e` and `f` at offsets 4 and 5 agree, so it is
+remembered. The result of 5 is shortened to 4 at 13, as 1793 is not near, and wins. Held, it is shortened again to 3 at distance Q, a repeat: `5f`.
+
+If the first part ends in `Zeg` or `Zgf` instead, nothing is remembered, and the result stays 4 at 13.
+
+The second part starts with `R!` so that its `a` is skipped inside a match. Without these two bytes (n = 1809) that position is searched, its own
+length is 3, and the search stops there before it reaches `abcZef`. Levels 8 and 9 then give
+
+    1b 50 51 52 21 61 62 63 5a 65 66 40 14 01 64 65 31 2e 20 00 00 00 00 00 00 d2 00 00 7b ce 32 78 00 15 33 21 1c 19 78 60 32 65 66 11 00 00
+
+where an encoder without the stop writes `78 5f 64` for `78 60 32`.
 
 ## Releases
 

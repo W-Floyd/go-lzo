@@ -148,6 +148,10 @@ func parse[F sized](dst []byte, f *finder, set *settings) []byte {
 				}
 				p += k
 				held = later
+				if c.repeat && set.shorten && held.length >= 4 && held.length <= c.longest+1 && held.dist != w.last &&
+					f.remembers(p, chain, held.length-1, w.last) {
+					held = match{held.length - 1, w.last}
+				}
 				goto hold
 			}
 		}

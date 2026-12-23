@@ -116,6 +116,12 @@ through, 2-byte one included: lengths and distances both rise strictly, except t
 the first 3-byte or longer step may be at the same position as the 2-byte one. The
 last step is the result. Only shortening uses them.
 
+The library also remembers some matches that were no improvement, for the same use. That
+never changes the output of LZO1X-999 or LZO1Y-999, so it is left out here, but it does
+change [LZO1Z-999's](../lzo1z/SPEC.md#remembered-matches). Such a match is at least 2 shorter
+than the best at the time, and farther. So it never has length L-1, and one of
+length L-2 is farther than D, while the rule for L-2 wants a nearer one.
+
 ## Shortening (levels 8 and 9)
 
 Applied to a search result (length L, distance D). It looks for a step of the same
