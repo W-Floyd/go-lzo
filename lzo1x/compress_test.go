@@ -19,7 +19,7 @@ import (
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/golden.txt with what the program named by LZO_ORACLE says")
+var update = flag.Bool("update", false, "rewrite the golden files with what the programs named by LZO_ORACLE, LZO_LINUX_ORACLE and LZO_LINUX_OLD_ORACLE say")
 
 const goldenFile = "testdata/golden.txt"
 
@@ -162,27 +162,38 @@ func parseWith(f *finder, src []byte, level int) []byte {
 
 func TestConcurrent(t *testing.T) {
 	all := lzotest.Generate([]int{4096}, 70, 2)
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() {
-			for _, in := range all {
-				back, err := Decompress(nil, Compress(nil, in.Data, 8), len(in.Data))
-				if err != nil || !bytes.Equal(back, in.Data) {
-					t.Errorf("%s: does not round trip: %v", in.Name, err)
-				}
+	for _, c := range oneOfEach() {
+		t.Run(c.Name, func(t *testing.T) {
+			var wg sync.WaitGroup
+			for range 8 {
+				wg.Go(func() {
+					for _, in := range all {
+						back, err := Decompress(nil, c.Compress(nil, in.Data), len(in.Data))
+						if err != nil || !bytes.Equal(back, in.Data) {
+							t.Errorf("%s: does not round trip: %v", in.Name, err)
+						}
+					}
+				})
 			}
+			wg.Wait()
 		})
 	}
-	wg.Wait()
 }
 
 func TestAllocations(t *testing.T) {
 	src := lzotest.Words(lzotest.NewRNG(0), 4096)
-	dst := Compress(nil, src, 8)
-	// The pool may be emptied by a collection, so allow for a rare one.
-	if n := testing.AllocsPerRun(1000, func() { dst = Compress(dst[:0], src, 8) }); n >= 1 {
-		t.Errorf("%v allocations per call", n)
+	for _, c := range oneOfEach() {
+		dst := c.Compress(nil, src)
+		// The pool may be emptied by a collection, so allow for a rare one.
+		if n := testing.AllocsPerRun(1000, func() { dst = c.Compress(dst[:0], src) }); n >= 1 {
+			t.Errorf("%s: %v allocations per call", c.Name, n)
+		}
 	}
+}
+
+func oneOfEach() []lzotest.Compressor {
+	level8 := func(dst, src []byte) []byte { return Compress(dst, src, 8) }
+	return append(linux(), lzotest.Compressor{Name: "8", Compress: level8})
 }
 
 func TestLevelOutOfRange(t *testing.T) {

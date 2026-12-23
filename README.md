@@ -10,6 +10,18 @@ out := lzo1x.Compress(nil, block, 8) // level 8 is lzo1x_999_compress
 block, err := lzo1x.Decompress(nil, out, 4096) // at most 4096 bytes
 ```
 
+It also has the kernel's own compressor, LZO1X-1 or plain "lzo", which was
+replaced once. Vendors copied the newer one into older kernels, so try both.
+
+```go
+out := lzo1x.CompressLinux(nil, block)    // Linux 3.9 to 7.4, also 3.2.61 and 3.4.95 on
+out := lzo1x.CompressLinuxOld(nil, block) // Linux 2.6.23 to 3.8
+```
+
+The older kernels reuse a table without clearing it, so a few of a device's
+blocks [can differ](lzo1x/SPEC-LINUX-OLD.md#stale-table) from what
+`CompressLinuxOld` gives.
+
 `lzo1x.Decompress` reads LZO1X from any compressor, but not LZO-RLE, the
 kernel's variant, which it refuses.
 
@@ -24,10 +36,13 @@ page, err := lzorle.Decompress(nil, out, 4096)
 
 LZO and the kernel are GPL. This was written without access to their source,
 from descriptions of the compressors' behaviour ([LZO1X-999](lzo1x/SPEC.md),
-[LZO-RLE](lzorle/SPEC.md)) and the formats ([LZO1X](lzo1x/FORMAT.md),
-[LZO-RLE](lzorle/FORMAT.md)), and compared with the originals as black boxes.
+LZO1X-1 in Linux [since 3.9](lzo1x/SPEC-LINUX.md) and
+[before](lzo1x/SPEC-LINUX-OLD.md), [LZO-RLE](lzorle/SPEC.md)) and the formats
+([LZO1X](lzo1x/FORMAT.md), [LZO-RLE](lzorle/FORMAT.md)), and compared with the
+originals as black boxes.
 
-Not here yet: LZO1X-1, the fast compressor, the kernel's plain "lzo".
+Not here yet: the LZO library's own LZO1X-1 compressors, whose output is not the
+kernel's.
 
 To compare with the library, set `LZO_ORACLE` to a program that takes a level,
 reads records of `[u32le n][n bytes]` on stdin and answers each with
@@ -37,5 +52,5 @@ reads records of `[u32le n][n bytes]` on stdin and answers each with
 LZO_ORACLE=/path/to/oracle go test ./lzo1x -run Oracle -v
 ```
 
-`LZORLE_ORACLE` is the same for `./lzorle` and the kernel's compressor, without
-the level.
+`LZO_LINUX_ORACLE` and `LZO_LINUX_OLD_ORACLE` are the same for the kernel's two
+compressors, and `LZORLE_ORACLE` for `./lzorle`, all without the level.

@@ -86,7 +86,7 @@ func TestDecompressMemory(t *testing.T) {
 	if err != nil || cap(out) > 64 {
 		t.Errorf("capacity %d for 1 byte, error %v", cap(out), err)
 	}
-	for _, src := range [][]byte{pages()[0], make([]byte, 4096)} {
+	for _, src := range [][]byte{lzotest.Pages()[0], make([]byte, 4096)} {
 		in := Compress(nil, src)
 		out = make([]byte, 0, len(src))
 		if n := testing.AllocsPerRun(100, func() { out, err = Decompress(out[:0], in, len(src)) }); n != 0 || err != nil {
@@ -99,7 +99,7 @@ func FuzzDecompress(f *testing.F) {
 	for _, e := range examples {
 		f.Add(e.Input(f), 1000)
 	}
-	for _, in := range inputs([]int{40, 700}, 0, 1) {
+	for _, in := range lzotest.GenerateZeros([]int{40, 700}, 0, 1) {
 		f.Add(Compress(nil, in.Data), len(in.Data))
 	}
 	f.Fuzz(func(t *testing.T, data []byte, limit int) {
@@ -206,15 +206,15 @@ func reference(in []byte, limit int) (out []byte, ok bool) {
 }
 
 func BenchmarkDecompress(b *testing.B) {
-	for _, set := range benchmarkSets() {
+	for _, set := range lzotest.BenchmarkSets() {
 		var packed [][]byte
 		longest := 0
-		for _, src := range set.all {
+		for _, src := range set.All {
 			packed = append(packed, Compress(nil, src))
 			longest = max(longest, len(src))
 		}
-		b.Run(set.name, func(b *testing.B) {
-			b.SetBytes(int64(set.size()))
+		b.Run(set.Name, func(b *testing.B) {
+			b.SetBytes(int64(set.Size()))
 			b.ReportAllocs()
 			var dst []byte
 			for b.Loop() {

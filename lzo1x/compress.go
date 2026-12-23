@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // Package lzo1x compresses to the LZO1X format, reproducing byte for byte the
-// output of LZO 2.10's "999" compressor, and decompresses that format from any
-// compressor. SPEC.md describes the one, FORMAT.md the other.
+// output of LZO 2.10's "999" compressor or of either LZO1X-1 compressor that
+// Linux has had, and decompresses that format from any compressor. SPEC.md,
+// SPEC-LINUX.md and SPEC-LINUX-OLD.md describe the compressors, FORMAT.md the
+// format.
 package lzo1x
 
 import (

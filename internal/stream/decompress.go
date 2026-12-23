@@ -1,8 +1,8 @@
 // Copyright (c) 2026 William Floyd
 // SPDX-License-Identifier: MIT
 
-// Package stream decodes the instructions that LZO1X and LZO-RLE have in
-// common.
+// Package stream is what LZO1X and LZO-RLE have in common: the decoder, and the
+// kernel's compressor and its encoding.
 package stream
 
 import (
