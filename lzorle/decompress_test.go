@@ -205,26 +205,4 @@ func reference(in []byte, limit int) (out []byte, ok bool) {
 	}
 }
 
-func BenchmarkDecompress(b *testing.B) {
-	for _, set := range lzotest.BenchmarkSets() {
-		var packed [][]byte
-		longest := 0
-		for _, src := range set.All {
-			packed = append(packed, Compress(nil, src))
-			longest = max(longest, len(src))
-		}
-		b.Run(set.Name, func(b *testing.B) {
-			b.SetBytes(int64(set.Size()))
-			b.ReportAllocs()
-			var dst []byte
-			for b.Loop() {
-				for _, in := range packed {
-					var err error
-					if dst, err = Decompress(dst[:0], in, longest); err != nil {
-						b.Fatal(err)
-					}
-				}
-			}
-		})
-	}
-}
+func BenchmarkDecompress(b *testing.B) { lzotest.BenchmarkDecompress(b, compressors()[0], Decompress) }

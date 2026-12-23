@@ -42,15 +42,33 @@ out := lzorle.Compress(nil, page)
 page, err := lzorle.Decompress(nil, out, 4096)
 ```
 
+Packages `lzo1y` and `lzo1z` are for two more formats of the LZO library, again
+with the bytes of its compressors: LZO1Y-999 and LZO1Y-1, and LZO1Z-999, the only one.
+
+```go
+out := lzo1y.Compress(nil, block, 8)
+out := lzo1y.Compress1(nil, block)
+out := lzo1z.Compress(nil, block, 8)
+block, err := lzo1z.Decompress(nil, out, 4096)
+```
+
+Nothing in a stream tells LZO1X, LZO1Y and LZO1Z apart. The wrong package may
+return wrong output without an error, and `lzo1y` never refuses LZO1X data.
+
+Missing are preset dictionaries and the library's older formats: LZO1, LZO1A,
+LZO1B, LZO1C, LZO1F and LZO2A.
+
 LZO and the kernel are GPL. This was written without access to their source,
 from descriptions of the compressors' behaviour ([LZO1X-999](lzo1x/SPEC.md),
 [LZO1X-1](lzo1x/SPEC-1.md), LZO1X-1 in Linux [since 3.9](lzo1x/SPEC-LINUX.md) and
-[before](lzo1x/SPEC-LINUX-OLD.md), [LZO-RLE](lzorle/SPEC.md)) and the formats
-([LZO1X](lzo1x/FORMAT.md), [LZO-RLE](lzorle/FORMAT.md)), and compared with the
-originals as black boxes.
+[before](lzo1x/SPEC-LINUX-OLD.md), [LZO-RLE](lzorle/SPEC.md),
+[LZO1Y-999](lzo1y/SPEC.md), [LZO1Y-1](lzo1y/SPEC-1.md), [LZO1Z-999](lzo1z/SPEC.md))
+and the formats ([LZO1X](lzo1x/FORMAT.md), [LZO-RLE](lzorle/FORMAT.md),
+[LZO1Y](lzo1y/FORMAT.md), [LZO1Z](lzo1z/FORMAT.md)), and compared with the originals
+as black boxes.
 
 [compare](compare/README.md) measures `lzo1x` against other Go packages and
-liblzo2.
+liblzo2, and the other packages too.
 
 To compare with the library, set `LZO_ORACLE` to a program that takes a level,
 reads records of `[u32le n][n bytes]` on stdin and answers each with
@@ -63,4 +81,6 @@ LZO_ORACLE=/path/to/oracle go test ./lzo1x -run Oracle -v
 `LZO_1_ORACLE`, `LZO_1_11_ORACLE`, `LZO_1_12_ORACLE` and `LZO_1_15_ORACLE` are the
 same for LZO1X-1 and its variants, `LZO_LINUX_ORACLE` and `LZO_LINUX_OLD_ORACLE`
 for the kernel's two compressors, and `LZORLE_ORACLE` for `./lzorle`, all without
-the level.
+the level. `LZO1Y_ORACLE` and `LZO1Z_ORACLE` take the level, `LZO1Y_1_ORACLE` does
+not. `LZO1Y_DECODER` and `LZO1Z_DECODER` are decompressors, which read records of
+`[u32le limit][u32le n][n bytes]` and answer with `[i32le error][u32le m][m bytes]`.

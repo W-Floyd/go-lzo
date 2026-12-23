@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math"
 	"testing"
 
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
@@ -86,7 +85,7 @@ func decompress(in []byte) (out []byte, err error) {
 				return out, nil
 			}
 		}
-		if dist > len(out) || dist > maxDist || length > maxMatch {
+		if dist > len(out) || dist > maxDist || length > 2048 {
 			return nil, fmt.Errorf("match %d at distance %d after %d bytes", length, dist, len(out))
 		}
 		for range length {
@@ -143,22 +142,7 @@ var examples = []lzotest.Example{
 
 func TestExamples(t *testing.T) { lzotest.Examples(t, Decompress, examples) }
 
-func TestDecompressMemory(t *testing.T) {
-	out, err := Decompress(nil, []byte{18, 'a', 17, 0, 0}, math.MaxInt)
-	if err != nil || cap(out) > 64 {
-		t.Errorf("capacity %d for 1 byte, error %v", cap(out), err)
-	}
-	// A run that claims more than the limit, and more than the input has.
-	long := append(make([]byte, 1<<20), 1)
-	if n := testing.AllocsPerRun(10, func() { _, err = Decompress(out[:0], long, 10) }); n > 1 || err != ErrLimit {
-		t.Errorf("%v allocations, error %v", n, err)
-	}
-	src := lzotest.Words(lzotest.NewRNG(0), 4096)
-	in := Compress(nil, src, 8)
-	if n := testing.AllocsPerRun(100, func() { out, err = Decompress(out[:0], in, len(src)) }); n != 0 || err != nil {
-		t.Errorf("%v allocations with room in dst, error %v", n, err)
-	}
-}
+func TestDecompressMemory(t *testing.T) { lzotest.Memory(t, Decompress) }
 
 func FuzzDecompress(f *testing.F) {
 	for _, e := range examples {

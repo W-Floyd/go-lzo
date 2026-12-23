@@ -11,21 +11,21 @@ import "github.com/W-Floyd/go-lzo/internal/stream"
 //
 // This is the output of release 2.07 and later, and of 2.06 on x86-64.
 func Compress1(dst, src []byte) []byte {
-	return stream.Compress[stream.Table14](dst, src, blockSize, false)
+	return stream.Compress[stream.Table14](dst, src, blockSize, stream.LZO1X)
 }
 
 // Compress1v11 is Compress1 for LZO1X-1(11), which has a smaller table.
 //
 // This is the output of release 2.07 and later, and of 2.06 on x86-64.
 func Compress1v11(dst, src []byte) []byte {
-	return stream.Compress[stream.Table11](dst, src, blockSize, false)
+	return stream.Compress[stream.Table11](dst, src, blockSize, stream.LZO1X)
 }
 
 // Compress1v12 is Compress1 for LZO1X-1(12), which has a smaller table.
 //
 // This is the output of release 2.07 and later, and of 2.06 on x86-64.
 func Compress1v12(dst, src []byte) []byte {
-	return stream.Compress[stream.Table12](dst, src, blockSize, false)
+	return stream.Compress[stream.Table12](dst, src, blockSize, stream.LZO1X)
 }
 
 // Compress1v15 is Compress1 for LZO1X-1(15). It is the same as CompressLinux.

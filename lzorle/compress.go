@@ -15,5 +15,5 @@ const blockSize = 49151
 // slice. The spare capacity of dst must not overlap src. Compress is safe for
 // concurrent use.
 func Compress(dst, src []byte) []byte {
-	return stream.Compress[stream.Table13](append(dst, 17, 1), src, blockSize, true)
+	return stream.Compress[stream.Table13](append(dst, 17, 1), src, blockSize, stream.LZORLE)
 }

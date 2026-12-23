@@ -1,7 +1,7 @@
 // Copyright (c) 2026 William Floyd
 // SPDX-License-Identifier: MIT
 
-package lzo1x
+package lzo999
 
 import (
 	"encoding/binary"
@@ -22,29 +22,36 @@ const (
 // matches of a search are its steps.
 type match struct{ length, dist int }
 
-// shortened may swap m, the result of the latest search, for one of the two steps
-// before it. Shortening looks no further back.
-func (f *finder) shortened(m match) match {
-	short := f.last.length == m.length-1
+// shortened may swap m for one of the steps before it, in the latest search.
+// Last is the distance of the last match written, 0 if there is none.
+func (f *finder) shortened(m match, c classes, last int) match {
+	if m.length < 4 || m.length > 34 || m.dist <= c.near && !c.repeat {
+		return m
+	}
+	one, two := f.step(m.length-1), f.step(m.length-2)
 	switch {
-	case m.length < 4 || m.length > 34 || m.dist <= maxDistNr:
-	case m.length <= 9:
-		if short && f.last.dist <= maxDistNr {
-			return f.last
-		}
-	case m.dist > maxDistMid:
-		if m.length == 10 {
-			for _, s := range [...]match{f.last, f.last2} {
-				if s.length == 8 && s.dist <= maxDistNr {
-					return s
-				}
-			}
-		}
-		if short && f.last.dist <= maxDistMid {
-			return f.last
-		}
+	case c.repeat && m.length <= c.longest && m.dist == last:
+	case c.repeat && m.length <= c.longest+1 && one.dist == last:
+		return one
+	case m.length <= c.longest+1 && m.dist > c.near && one.dist <= c.near:
+		return one
+	case m.length >= 10 && m.length <= c.longest+2 && m.dist > maxDistMid && two.dist <= c.near:
+		return two
+	case m.length >= 10 && m.dist > maxDistMid && one.dist <= maxDistMid:
+		return one
 	}
 	return m
+}
+
+// step returns the step of a length in the latest search. If there is none its
+// distance is out of reach.
+func (f *finder) step(length int) match {
+	for _, s := range [...]match{f.last, f.last2, f.last3} {
+		if s.length == length {
+			return s
+		}
+	}
+	return match{0, math.MaxInt}
 }
 
 // finder holds the search structure. Hash heads are kept as stamps, position
@@ -54,10 +61,14 @@ func (f *finder) shortened(m match) match {
 // The rings are indexed by position, so that small inputs touch only their
 // start.
 type finder struct {
-	src    []byte
-	base   int
-	next   int  // the first position not entered
-	ranked bool // whether ranks is kept, for searches that leave their chain
+	src     []byte
+	base    int
+	next    int  // the first position not entered
+	ranked  bool // whether ranks is kept, for searches that leave their chain
+	stepped bool // whether steps are kept, for shortening
+	// The steps before the result of the latest search, the last one first, if
+	// stepped is set. Shortening twice looks no further back.
+	last, last2, last3 match
 
 	heads [hashSize]uint16 // latest stamp by hash
 	pairs [1 << 16]uint16  // latest stamp by the first two bytes
@@ -68,8 +79,6 @@ type finder struct {
 	// Differences tell how many candidates lie between two positions.
 	ranks [ringSize]uint16
 	own   [ringSize]uint16
-
-	last, last2 match // the steps before the result of the latest search
 }
 
 const (
@@ -215,7 +224,7 @@ walk:
 					if off > 0 && int(rank-f.ranks[uint16(c)]) > chain {
 						break walk
 					}
-					last2, last = last, m
+					f.last3, last2, last = last2, last, m
 					m = match{l, d}
 					if l == most || l > int(f.own[uint16(c)]) {
 						break walk
@@ -253,7 +262,9 @@ walk:
 			}
 		}
 	}
-	f.last, f.last2 = last, last2
+	if f.stepped {
+		f.last, f.last2 = last, last2
+	}
 	f.own[uint16(i)] = uint16(m.length)
 	return m
 }

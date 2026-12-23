@@ -50,5 +50,5 @@ func Decompress(dst, src []byte, limit int) ([]byte, error) {
 	case src[1] != 1:
 		return dst, ErrVersion
 	}
-	return stream.Decompress(dst, src[2:], limit, true)
+	return stream.DecompressRLE(dst, src[2:], limit)
 }

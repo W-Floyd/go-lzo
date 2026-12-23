@@ -3,6 +3,8 @@
 
 package stream
 
+import "math/bits"
+
 const (
 	// What decodeFast needs from i and n on.
 	fastIn  = 8
@@ -11,11 +13,16 @@ const (
 
 // matchOps gives for each opcode from 16 the length, 0 if extended, and from
 // bit 8 the distance that the operand adds to.
-var matchOps = func() (t [256]uint32) {
+var (
+	matchOps  = makeMatchOps(func(op uint32) uint32 { return op>>5 + 1 })
+	matchOpsY = makeMatchOps(func(op uint32) uint32 { return op>>4 - 1 })
+)
+
+func makeMatchOps(near func(op uint32) uint32) (t [256]uint32) {
 	for op := range uint32(256) {
 		switch {
 		case op >= 64:
-			t[op] = 1<<8 | op>>5 + 1
+			t[op] = 1<<8 | near(op)
 		case op >= 32:
 			t[op] = 1 << 8
 			if op&31 != 0 {
@@ -29,7 +36,7 @@ var matchOps = func() (t [256]uint32) {
 		}
 	}
 	return t
-}()
+}
 
 // period is for filling with a pattern of less than 8 bytes.
 type period struct {
@@ -51,19 +58,28 @@ var periods = [8]period{
 
 // decodeFast decodes instructions while it is far from the ends of buf and src
 // and nothing is unusual or wrong. It starts and stops before an opcode, src[i],
-// that follows run literals; n is the end of the output, which began at base.
-func decodeFast(buf, src []byte, base, n, i, run int, rle bool) (int, int, int) {
+// that follows run literals; n is the end of the output, which began at base,
+// and last the last distance, which only LZO1Z needs.
+func decodeFast[F sized](buf, src []byte, base, n, i, run, last int) (int, int, int, int) {
+	f := Format(len(*new(F)))
+	if f != LZO1Z {
+		last = 0 // so that it takes no register
+	}
+	ops := &matchOps
+	if f == LZO1Y {
+		ops = &matchOpsY
+	}
 	lastIn, lastOut := len(src)-fastIn, len(buf)-fastOut
 	for i <= lastIn && n <= lastOut {
 		w := load64(src, i)
 		op := int(w & 255)
 		var length, dist, tail, next int
-		var v uint64
+		var v uint64 // its third byte is where the tail starts
 		if op >= 16 {
-			if rle && w&0xfffcf8 == 0xfffc18 {
+			if f == LZORLE && w&0xfffcf8 == 0xfffc18 {
 				length := 4 + op&7 + int(w>>24&255)<<3
 				if n+length > lastOut {
-					return n, i, run
+					return n, i, run, last
 				}
 				clear(buf[n : n+length])
 				n += length
@@ -78,28 +94,52 @@ func decodeFast(buf, src []byte, base, n, i, run int, rle bool) (int, int, int) 
 			long := uint64(int64(w&255) - 64)
 			v = w >> (long >> 60 & 8)
 			next = i + 2 + int(long>>63)
-			near := w>>2&7 | w>>5&0x7f8
-			operand := near ^ (near^w>>10&0x3fff)&uint64(int64(long)>>63)
-			e := matchOps[op]
+			var operand uint64
+			switch f {
+			case LZO1Z:
+				operand = swapped(v) >> 2 & (0x7ff | long&0x3800)
+			case LZO1Y:
+				near := w>>2&3 | w>>6&0x3fc
+				operand = near ^ (near^w>>10&0x3fff)&uint64(int64(long)>>63)
+			default:
+				near := w>>2&7 | w>>5&0x7f8
+				operand = near ^ (near^w>>10&0x3fff)&uint64(int64(long)>>63)
+			}
+			e := ops[op]
 			length = int(e & 255)
 			if length == 0 {
 				length = int(w >> 8 & 255)
 				if length == 0 || n+length+33 > lastOut {
-					return n, i, run
+					return n, i, run, last
 				}
 				length += 9
 				if op >= 32 {
 					length += 24
 				}
-				operand = w >> 18 & 0x3fff
 				v = w >> 16
+				operand = v >> 2 & 0x3fff
+				if f == LZO1Z {
+					operand = swapped(v) >> 2
+				}
 				next = i + 4
 			}
-			tail = int(v & 3)
-			next += tail
 			dist = int(e>>8) + int(operand)
+			tail = int(v & 3)
+			if f == LZO1Z {
+				tail = int(v >> 8 & 3)
+				if op >= 64 && op&28 == 28 {
+					if last == 0 {
+						return n, i, run, last
+					}
+					dist = last
+					tail = op & 3
+					v = w << 8
+					next = i + 1
+				}
+			}
+			next += tail
 			if dist == 16384 && op < 32 {
-				return n, i, run
+				return n, i, run, last
 			}
 		} else if run == 0 {
 			length = op + 3
@@ -108,11 +148,11 @@ func decodeFast(buf, src []byte, base, n, i, run int, rle bool) (int, int, int) 
 				length = int(w>>8&255) + 18
 				at++
 				if length == 18 {
-					return n, i, run
+					return n, i, run, last
 				}
 			}
 			if at+length > lastIn-32 || n+length > lastOut {
-				return n, i, run
+				return n, i, run, last
 			}
 			copy16(buf, n, src, at)
 			copy16(buf, n+16, src, at+16)
@@ -124,16 +164,22 @@ func decodeFast(buf, src []byte, base, n, i, run int, rle bool) (int, int, int) 
 			run = length
 			continue
 		} else {
-			length, dist = 2, 1+int(w>>2&3|w>>6&0x3fc)
-			if run >= 4 {
-				length, dist = 3, 2048+dist
-			}
 			v = w
 			tail = op & 3
+			dist = 1 + int(w>>2&3|w>>6&0x3fc)
+			if f == LZO1Z {
+				tail = int(w >> 8 & 3)
+				dist = 1 + int(swapped(w)>>2)
+			}
+			length = 2
+			if run >= 4 {
+				length = 3
+				dist += tripleBase(f) - 1
+			}
 			next = i + 2 + tail
 		}
 		if dist > n-base {
-			return n, i, run
+			return n, i, run, last
 		}
 		switch {
 		case dist >= 16:
@@ -158,6 +204,12 @@ func decodeFast(buf, src []byte, base, n, i, run int, rle bool) (int, int, int) 
 		n += tail
 		i = next
 		run = tail
+		if f == LZO1Z {
+			last = dist
+		}
 	}
-	return n, i, run
+	return n, i, run, last
 }
+
+// swapped gives the first two bytes of w as a number, high byte first.
+func swapped(w uint64) uint64 { return uint64(bits.ReverseBytes16(uint16(w))) }

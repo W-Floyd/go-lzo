@@ -1,8 +1,8 @@
 // Copyright (c) 2026 William Floyd
 // SPDX-License-Identifier: MIT
 
-// Package stream is what LZO1X and LZO-RLE have in common: the decoder, and the
-// kernel's compressor and its encoding.
+// Package stream is what the formats have in common: the decoder, and the
+// compressor of LZO1X-1 and the kernel and its encoding.
 package stream
 
 import (
@@ -19,10 +19,49 @@ var (
 	ErrTrailing  = errors.New("lzo: bytes after the end marker")
 )
 
-// Decompress is lzo1x.Decompress, whose contract it follows. With rle set it
-// takes LZO-RLE's zero runs too; src then starts after the header.
-func Decompress(dst, src []byte, limit int, rle bool) ([]byte, error) {
-	return decompress(dst, src, limit, rle, fastest)
+type Format int
+
+const (
+	LZO1X Format = iota
+	LZORLE
+	LZO1Y
+	LZO1Z
+)
+
+// sized is a Format as a type parameter, the size of the array, so that the
+// compiler makes a loop for each and settles there every question of which it is.
+type sized interface {
+	[LZO1X]byte | [LZORLE]byte | [LZO1Y]byte | [LZO1Z]byte
+}
+
+// tripleBase is the nearest distance of a triple.
+func tripleBase(format Format) int {
+	switch format {
+	case LZO1Y:
+		return 1025
+	case LZO1Z:
+		return 1793
+	}
+	return 2049
+}
+
+// Decompress1X is lzo1x.Decompress, and the others are those of their packages.
+// They are not generic so that all instances are made here.
+func Decompress1X(dst, src []byte, limit int) ([]byte, error) {
+	return decompress[[LZO1X]byte](dst, src, limit, fastest)
+}
+
+// DecompressRLE wants src without the header.
+func DecompressRLE(dst, src []byte, limit int) ([]byte, error) {
+	return decompress[[LZORLE]byte](dst, src, limit, fastest)
+}
+
+func Decompress1Y(dst, src []byte, limit int) ([]byte, error) {
+	return decompress[[LZO1Y]byte](dst, src, limit, fastest)
+}
+
+func Decompress1Z(dst, src []byte, limit int) ([]byte, error) {
+	return decompress[[LZO1Z]byte](dst, src, limit, fastest)
 }
 
 // How decompress decodes far from the ends of its buffers, for tests to compare.
@@ -31,7 +70,8 @@ const (
 	fastest        // decodeFast
 )
 
-func decompress(dst, src []byte, limit int, rle bool, speed int) ([]byte, error) {
+func decompress[F sized](dst, src []byte, limit, speed int) ([]byte, error) {
+	f := Format(len(*new(F)))
 	if limit < 0 {
 		return dst, ErrLimit
 	}
@@ -39,7 +79,8 @@ func decompress(dst, src []byte, limit int, rle bool, speed int) ([]byte, error)
 	out := slices.Grow(dst, min(limit, 4*min(len(src), 1<<24)))
 	left := limit
 	i := 0
-	run := 0 // literals to copy, and then R of lzo1x/FORMAT.md
+	run := 0  // literals to copy, and then R of lzo1x/FORMAT.md
+	last := 0 // the last distance, for LZO1Z
 	if len(src) > 0 && src[0] > 17 {
 		run = int(src[0]) - 17
 		i = 1
@@ -57,7 +98,7 @@ func decompress(dst, src []byte, limit int, rle bool, speed int) ([]byte, error)
 		if room := min(left, cap(out)-len(out)); speed > exact && room >= fastOut && len(src)-i >= fastIn {
 			from := len(out)
 			var n int
-			n, i, run = decodeFast(out[:from+room], src, len(dst), from, i, run, rle)
+			n, i, run, last = decodeFast[F](out[:from+room], src, len(dst), from, i, run, last)
 			out = out[:n]
 			left -= n - from
 		}
@@ -76,25 +117,42 @@ func decompress(dst, src []byte, limit int, rle bool, speed int) ([]byte, error)
 		}
 
 		var length, dist int
-		if op < 16 || op >= 64 {
+		if f == LZO1Z && op >= 64 && op&28 == 28 {
+			if last == 0 {
+				return dst, ErrCorrupt
+			}
+			length, dist, run = op>>5+1, last, op&3
+		} else if op < 16 || op >= 64 {
 			if i >= len(src) {
 				return dst, ErrTruncated
 			}
 			h := int(src[i])
 			i++
+			tail := op & 3
+			dist = 1 + op>>2&3 + h<<2
+			if f == LZO1Z {
+				tail = h & 3
+				dist = 1 + op&31<<6 + h>>2
+			}
 			switch {
 			case op >= 64:
-				length, dist = op>>5+1, 1+op>>2&7+h<<3
+				length = op>>5 + 1
+				if f == LZO1Y {
+					length = op>>4 - 1
+				} else if f != LZO1Z {
+					dist = 1 + op>>2&7 + h<<3
+				}
 			case run < 4:
-				length, dist = 2, 1+op>>2+h<<2
+				length = 2
 			default:
-				length, dist = 3, 2049+op>>2+h<<2
+				length = 3
+				dist += tripleBase(f) - 1
 			}
-			run = op & 3
+			run = tail
 		} else {
 			most, base := 31, 1
 			if op < 32 {
-				if rle && op >= 24 {
+				if f == LZORLE && op >= 24 {
 					if len(src)-i < 2 {
 						return dst, ErrTruncated
 					}
@@ -126,6 +184,9 @@ func decompress(dst, src []byte, limit int, rle bool, speed int) ([]byte, error)
 				return dst, ErrTruncated
 			}
 			pq := int(binary.LittleEndian.Uint16(src[i:]))
+			if f == LZO1Z {
+				pq = int(binary.BigEndian.Uint16(src[i:]))
+			}
 			i += 2
 			dist = base + pq>>2
 			if op < 32 && dist == 16384 {
@@ -139,6 +200,7 @@ func decompress(dst, src []byte, limit int, rle bool, speed int) ([]byte, error)
 			}
 			run = pq & 3
 		}
+		last = dist
 		if dist > limit-left {
 			return dst, ErrCorrupt
 		}

@@ -3,7 +3,8 @@
 
 // Command compare measures lzo1x against other Go packages for LZO1X and
 // liblzo2: speed, size, whose bytes each compressor gives, and what each
-// decompressor does with damaged input.
+// decompressor does with damaged input. It also measures the packages for the
+// other formats, and compares their bytes with liblzo2's.
 package main
 
 import (
@@ -41,6 +42,7 @@ func main() {
 	flag.Parse()
 	corpus := load(flag.Args())
 	speed(corpus)
+	others(corpus)
 	exact(corpus)
 	damage(corpus)
 }
@@ -94,13 +96,14 @@ func rate(size int, f func()) float64 {
 	return float64(size) / best.Seconds() / 1e6
 }
 
-func speed(corpus []file) {
-	type set struct {
-		blocks [][]byte
-		size   int
-	}
-	var sets []set
-	heading := fmt.Sprintf("%-16s", "")
+type set struct {
+	blocks [][]byte
+	size   int
+}
+
+// split makes the sets of blocks to measure with, and a heading for them.
+func split(corpus []file) (sets []set, heading string) {
+	heading = fmt.Sprintf("%-16s", "")
 	for _, f := range corpus {
 		data := f.data[len(f.data)/4:]
 		data = data[:min(len(data), *setSize)]
@@ -114,48 +117,110 @@ func speed(corpus []file) {
 			heading += fmt.Sprintf(" %18s", fmt.Sprintf("%.10s %dK", f.name, n>>10))
 		}
 	}
+	return sets, heading
+}
+
+func speed(corpus []file) {
+	sets, heading := split(corpus)
 	dst := room(128 << 10)
 
 	fmt.Printf("Compression, MB/s (size in %%)\n%s\n", heading)
 	for _, c := range compressors {
-		fmt.Printf("%-16s", c.name)
-		for _, s := range sets {
-			n := 0
-			for _, b := range s.blocks {
-				n += len(c.f(dst, b))
-			}
-			fmt.Printf(" %11.0f (%4.1f)", rate(s.size, func() {
-				for _, b := range s.blocks {
-					c.f(dst, b)
-				}
-			}), 100*float64(n)/float64(s.size))
-		}
-		fmt.Println()
+		compression(c.name, c, sets, dst)
 	}
 
 	for _, r := range []compressor{{"LZO1X-1", liblzo2(0)}, {"LZO1X-999", liblzo2(-8)}} {
 		fmt.Printf("\nDecompression of liblzo2's %s, MB/s\n%s\n", r.name, heading)
 		for _, d := range decompressors {
-			fmt.Printf("%-16s", d.name)
-			for _, s := range sets {
-				var packed [][]byte
-				for _, b := range s.blocks {
-					packed = append(packed, bytes.Clone(r.f(dst, b)))
-				}
-				out := make([]byte, 128<<10)
-				for i, b := range s.blocks {
-					if got, err := d.f(out[:len(b)], packed[i]); err != nil || !bytes.Equal(got, b) {
-						log.Fatalf("%s: wrong output, error %v", d.name, err)
-					}
-				}
-				fmt.Printf(" %18.0f", rate(s.size, func() {
-					for i, b := range s.blocks {
-						d.f(out[:len(b)], packed[i])
-					}
-				}))
-			}
-			fmt.Println()
+			decompression(d.name, d, r, sets, dst)
 		}
+	}
+}
+
+func compression(name string, c compressor, sets []set, dst []byte) {
+	fmt.Printf("%-16s", name)
+	for _, s := range sets {
+		n := 0
+		for _, b := range s.blocks {
+			n += len(c.f(dst, b))
+		}
+		fmt.Printf(" %11.0f (%4.1f)", rate(s.size, func() {
+			for _, b := range s.blocks {
+				c.f(dst, b)
+			}
+		}), 100*float64(n)/float64(s.size))
+	}
+	fmt.Println()
+}
+
+// decompression is of what r makes.
+func decompression(name string, d decompressor, r compressor, sets []set, dst []byte) {
+	fmt.Printf("%-16s", name)
+	for _, s := range sets {
+		var packed [][]byte
+		for _, b := range s.blocks {
+			packed = append(packed, bytes.Clone(r.f(dst, b)))
+		}
+		out := make([]byte, 128<<10)
+		for i, b := range s.blocks {
+			if got, err := d.f(out[:len(b)], packed[i]); err != nil || !bytes.Equal(got, b) {
+				log.Fatalf("%s: wrong output, error %v", name, err)
+			}
+		}
+		fmt.Printf(" %18.0f", rate(s.size, func() {
+			for i, b := range s.blocks {
+				d.f(out[:len(b)], packed[i])
+			}
+		}))
+	}
+	fmt.Println()
+}
+
+// others measures the packages for the other formats, and compares their bytes
+// with liblzo2's.
+func others(corpus []file) {
+	sets, heading := split(corpus)
+	dst := room(128 << 10)
+	r := rand.New(rand.NewPCG(5, 6))
+	var in [][]byte
+	for range *pieces {
+		in = append(in, pick(r, corpus))
+	}
+	for _, f := range formats() {
+		fmt.Printf("\n%s: compression, MB/s (size in %%), then decompression of our output\n%s\n", f.name, heading)
+		measured := func(c compressor) bool {
+			return !strings.HasPrefix(c.name, "999") || c.name == "999/1" || c.name == "999/8"
+		}
+		for i, c := range f.ours {
+			if !measured(c) {
+				continue
+			}
+			compression("ours "+c.name, c, sets, dst)
+			if f.theirs != nil {
+				compression("liblzo2 "+c.name, f.theirs[i], sets, dst)
+			}
+		}
+		for _, c := range f.ours {
+			for _, d := range f.decompressors {
+				if measured(c) && c.name != "999/1" {
+					decompression(d.name+" un-"+c.name, d, c, sets, dst)
+				}
+			}
+		}
+		if f.theirs == nil {
+			continue
+		}
+		fmt.Printf("Of %d pieces with liblzo2's bytes:", len(in))
+		for i, c := range f.ours {
+			same := 0
+			for j, want := range all(f.theirs[i], in) {
+				if bytes.Equal(c.f(room(len(in[j])), in[j]), want) {
+					same++
+				}
+			}
+			fmt.Printf(" %s %d", c.name, same)
+		}
+		fmt.Println()
 	}
 }
 

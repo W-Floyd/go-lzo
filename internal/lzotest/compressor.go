@@ -18,8 +18,9 @@ import (
 type Compressor struct {
 	Name     string
 	Compress func(dst, src []byte) []byte
-	Block    int // size of the blocks it works in, where inputs should have edges
+	Block    int // size of the blocks it works in, where inputs should have edges, or 0
 	Oracle   string
+	Args     []string // for the oracle
 }
 
 // GoldenInputs is for a compressor that works in blocks of a size.
@@ -61,7 +62,7 @@ func Golden(t *testing.T, compressors []Compressor, all []Input, file string, up
 			lines[i] = in.Name
 		}
 		for _, c := range compressors {
-			for i, out := range Oracle(t, all, os.Getenv(c.Oracle)) {
+			for i, out := range Oracle(t, all, os.Getenv(c.Oracle), c.Args...) {
 				lines[i] += " " + sum(out)
 			}
 		}
@@ -81,28 +82,26 @@ func Golden(t *testing.T, compressors []Compressor, all []Input, file string, up
 	if len(want) != len(all) {
 		t.Errorf("%d golden lines for %d inputs", len(want), len(all))
 	}
-	for _, in := range all {
-		sums := want[in.Name]
-		if len(sums) != len(compressors) {
-			t.Fatalf("%s: %d sums", in.Name, len(sums))
-		}
-		for i, c := range compressors {
-			if sum(c.Compress(nil, in.Data)) != sums[i] {
-				t.Errorf("%s: %s differs", in.Name, c.Name)
+	for i, c := range compressors {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			for _, in := range all {
+				sums := want[in.Name]
+				if len(sums) != len(compressors) {
+					t.Fatalf("%s: %d sums", in.Name, len(sums))
+				}
+				if sum(c.Compress(nil, in.Data)) != sums[i] {
+					t.Errorf("%s differs", in.Name)
+				}
 			}
-		}
+		})
 	}
 }
 
 // CompareOracles compares each compressor that has its oracle on many inputs.
-// The other two environment variables are the seed and the amount of work.
-func CompareOracles(t *testing.T, compressors []Compressor, seedName, seedsName string) {
-	number := func(name string, otherwise int) int {
-		if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
-			return n
-		}
-		return otherwise
-	}
+// The other two environment variables are the seed and the amount of work. More
+// is a group of inputs to add.
+func CompareOracles(t *testing.T, compressors []Compressor, seedName, seedsName string, more ...Input) {
 	seed, seeds := number(seedName, 1000), number(seedsName, 1)
 	for _, c := range compressors {
 		t.Run(c.Name, func(t *testing.T) {
@@ -110,11 +109,11 @@ func CompareOracles(t *testing.T, compressors []Compressor, seedName, seedsName 
 			if program == "" {
 				t.Skip(c.Oracle, "is not set")
 			}
-			for _, g := range groups(c.Block, seed, seeds) {
+			for _, g := range append(groups(c.Block, seed, seeds), group{"more", more}) {
 				t.Run(g.name, func(t *testing.T) {
 					t.Parallel()
 					wrong := 0
-					for i, want := range Oracle(t, g.all, program) {
+					for i, want := range Oracle(t, g.all, program, c.Args...) {
 						if !bytes.Equal(c.Compress(nil, g.all[i].Data), want) {
 							if wrong++; wrong <= 5 {
 								t.Errorf("%s differs", g.all[i].Name)
@@ -128,12 +127,22 @@ func CompareOracles(t *testing.T, compressors []Compressor, seedName, seedsName 
 	}
 }
 
+func number(name string, otherwise int) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+		return n
+	}
+	return otherwise
+}
+
 type group struct {
 	name string
 	all  []Input
 }
 
 func groups(block, seed, seeds int) []group {
+	if block == 0 {
+		return levelGroups(seed, seeds)
+	}
 	var constants, strings, ends []Input
 	for n := range 7000 {
 		constants = append(constants, Input{fmt.Sprintf("constant-%d", n), make([]byte, n)})
@@ -168,6 +177,30 @@ func groups(block, seed, seeds int) []group {
 		{"ends", ends},
 		{"edges", GenerateZeros(edges, seed, 2*seeds)},
 		{"large", GenerateZeros([]int{17000, 40000, 70000, 200000, 500000}, seed, 2*seeds)},
+	}
+}
+
+func BenchmarkDecompress(b *testing.B, c Compressor, decompress decompress) {
+	for _, set := range BenchmarkSets() {
+		var packed [][]byte
+		longest := 0
+		for _, src := range set.All {
+			packed = append(packed, c.Compress(nil, src))
+			longest = max(longest, len(src))
+		}
+		b.Run(set.Name, func(b *testing.B) {
+			b.SetBytes(int64(set.Size()))
+			b.ReportAllocs()
+			var dst []byte
+			for b.Loop() {
+				for _, in := range packed {
+					var err error
+					if dst, err = decompress(dst[:0], in, longest); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
 	}
 }
 

@@ -30,5 +30,5 @@ var (
 // capacity of dst must not overlap src, and up to limit bytes of it may be
 // overwritten, also beyond the output. Decompress is safe for concurrent use.
 func Decompress(dst, src []byte, limit int) ([]byte, error) {
-	return stream.Decompress(dst, src, limit, false)
+	return stream.Decompress1X(dst, src, limit)
 }

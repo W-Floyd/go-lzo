@@ -31,9 +31,10 @@ type (
 
 // Compress is the kernel's compressor since 3.9, without a header: plain
 // LZO1X-1, or LZO-RLE, which also has a different block size. The library's
-// LZO1X-1 compressors are the same with other tables.
-func Compress[T table](dst, src []byte, blockSize int, rle bool) []byte {
-	w := Writer{Out: dst, Src: src}
+// LZO1X-1 compressors are the same with other tables, and LZO1Y-1 writes the
+// matches of LZO1X-1 in its own way. There is none for LZO1Z.
+func Compress[T table](dst, src []byte, blockSize int, format Format) []byte {
+	w := Writer{Out: dst, Src: src, Y: format == LZO1Y}
 	pool := &pools[bits.Len(uint(len(*new(T))))-12]
 	s, _ := pool.Get().(*stamps[T])
 	if s == nil {
@@ -44,7 +45,7 @@ func Compress[T table](dst, src []byte, blockSize int, rle bool) []byte {
 		if start-w.Done+n < minScan {
 			break
 		}
-		s.block(&w, start, start+n, rle)
+		s.block(&w, start, start+n, format == LZORLE)
 		start += n
 	}
 	pool.Put(s)

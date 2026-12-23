@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 
 	anchore "github.com/anchore/go-lzo"
 	buengese "github.com/buengese/go-lzo"
@@ -14,6 +15,9 @@ import (
 	woozymasta "github.com/woozymasta/lzo"
 
 	"github.com/W-Floyd/go-lzo/lzo1x"
+	"github.com/W-Floyd/go-lzo/lzo1y"
+	"github.com/W-Floyd/go-lzo/lzo1z"
+	"github.com/W-Floyd/go-lzo/lzorle"
 )
 
 // compressor.f may use dst, which has room for any output, or allocate as the
@@ -101,4 +105,35 @@ var decompressors = []decompressor{
 	// Refuses a stream whose output is smaller than dst.
 	{"xcomsave", func(dst, src []byte) ([]byte, error) { return xcomsave.Decompress(src, len(dst)) }},
 	{"liblzo2", liblzo2Decompress},
+}
+
+// format is one of the others, with what we have for it and what liblzo2 has, if
+// anything, under the same names.
+type format struct {
+	name          string
+	ours, theirs  []compressor
+	decompressors []decompressor // ours first
+}
+
+func formats() []format {
+	into := func(f func(dst, src []byte, limit int) ([]byte, error)) func(dst, src []byte) ([]byte, error) {
+		return func(dst, src []byte) ([]byte, error) { return f(dst[:0], src, len(dst)) }
+	}
+	rle := format{name: "LZO-RLE",
+		ours:          []compressor{{"rle", func(dst, src []byte) []byte { return lzorle.Compress(dst[:0], src) }}},
+		decompressors: []decompressor{{"ours", into(lzorle.Decompress)}}}
+	y := format{name: "LZO1Y",
+		ours:          []compressor{{"1", func(dst, src []byte) []byte { return lzo1y.Compress1(dst[:0], src) }}},
+		theirs:        []compressor{{"1", liblzo2Other('y', 0)}},
+		decompressors: []decompressor{{"ours", into(lzo1y.Decompress)}, {"liblzo2", liblzo2DecompressOther('y')}}}
+	z := format{name: "LZO1Z",
+		decompressors: []decompressor{{"ours", into(lzo1z.Decompress)}, {"liblzo2", liblzo2DecompressOther('z')}}}
+	for level := 1; level <= 9; level++ {
+		name := fmt.Sprintf("999/%d", level)
+		y.ours = append(y.ours, compressor{name, func(dst, src []byte) []byte { return lzo1y.Compress(dst[:0], src, level) }})
+		z.ours = append(z.ours, compressor{name, func(dst, src []byte) []byte { return lzo1z.Compress(dst[:0], src, level) }})
+		y.theirs = append(y.theirs, compressor{name, liblzo2Other('y', level)})
+		z.theirs = append(z.theirs, compressor{name, liblzo2Other('z', level)})
+	}
+	return []format{rle, y, z}
 }

@@ -13,6 +13,9 @@ const (
 	maxDistNr  = 2048
 	maxDistMid = 16384
 
+	maxDistNrY = 1024
+	maxNearY   = 14
+
 	maxFirstRun = 238
 )
 
@@ -20,8 +23,9 @@ const (
 type Writer struct {
 	Out  []byte
 	Src  []byte
-	Done int // the literals from here on are pending
-	tail int // index in Out of the byte that takes a run of 1 to 3
+	Done int  // the literals from here on are pending
+	Y    bool // LZO1Y, not LZO1X
+	tail int  // index in Out of the byte that takes a run of 1 to 3
 }
 
 // Finish writes what is pending and the end marker.
@@ -60,6 +64,10 @@ func (w *Writer) Match(p, length, dist int) {
 	mid := uint32(30+length) | d<<10
 	near := uint32(length-1)<<5 | d&7<<2 | d>>3<<8
 	far := uint32((int32(maxDistNr-dist) | int32(8-length)) >> 31) // not near
+	if w.Y {
+		near = uint32(length+1)<<4 | d&3<<2 | d>>2<<8
+		far = uint32((int32(maxDistNrY-dist) | int32(maxNearY-length)) >> 31)
+	}
 	store32(out, n, near^(near^mid)&far)
 	n += 2 + int(far&1)
 	w.Out = out[:n]
@@ -71,7 +79,9 @@ func (w *Writer) match(p, length, dist int) {
 	w.literals(p)
 	d := dist - 1
 	switch {
-	case length <= 8 && dist <= maxDistNr:
+	case w.Y && length <= maxNearY && dist <= maxDistNrY:
+		w.Out = append(w.Out, byte((length+1)<<4|d&3<<2), byte(d>>2))
+	case !w.Y && length <= 8 && dist <= maxDistNr:
 		w.Out = append(w.Out, byte((length-1)<<5|d&7<<2), byte(d>>3))
 	case dist <= maxDistMid:
 		w.long(32, 33, length, d)

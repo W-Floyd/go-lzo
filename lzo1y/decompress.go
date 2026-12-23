@@ -1,0 +1,38 @@
+// Copyright (c) 2026 William Floyd
+// SPDX-License-Identifier: MIT
+
+package lzo1y
+
+import "github.com/W-Floyd/go-lzo/internal/stream"
+
+var (
+	// ErrCorrupt means that the input is not LZO1Y: a distance reaches back
+	// past the start of the output, or the end marker is not 17, 0, 0.
+	ErrCorrupt = stream.ErrCorrupt
+	// ErrTruncated means that the input ends before the end marker does.
+	ErrTruncated = stream.ErrTruncated
+	// ErrLimit means that the output is larger than the limit.
+	ErrLimit = stream.ErrLimit
+	// ErrTrailing means that a complete stream is followed by more bytes, which
+	// may be a container's padding.
+	ErrTrailing = stream.ErrTrailing
+)
+
+// Decompress appends the expansion of src, at most limit bytes, to dst and
+// returns the extended slice. It accepts the output of any LZO1Y compressor;
+// FORMAT.md describes the format.
+//
+// LZO1X data is not refused: every valid stream of it is valid LZO1Y too, but
+// decodes to something else, of the same size or larger. Nothing in a stream
+// tells which it is, so the container must.
+//
+// With ErrTrailing the returned slice holds the complete output. With any other
+// error it is dst as given. A negative limit gives ErrLimit. If input has
+// several faults, which one is reported may change.
+//
+// Memory use follows the size of the data, so limit may be generous. The spare
+// capacity of dst must not overlap src, and up to limit bytes of it may be
+// overwritten, also beyond the output. Decompress is safe for concurrent use.
+func Decompress(dst, src []byte, limit int) ([]byte, error) {
+	return stream.Decompress1Y(dst, src, limit)
+}

@@ -11,7 +11,11 @@ import (
 	"github.com/W-Floyd/go-lzo/internal/stream"
 )
 
-const blockSize = 49152
+const (
+	blockSize = 49152
+	maxDist   = 49151
+	maxDistNr = 2048
+)
 
 // CompressLinux is Compress with the output of LZO1X-1 ("lzo") in Linux 3.9 and
 // later. The spare capacity of dst must not overlap src. It is safe for
@@ -20,7 +24,7 @@ const blockSize = 49152
 // The version number of a vendor's kernel does not settle which of
 // CompressLinux and CompressLinuxOld applies, so try both.
 func CompressLinux(dst, src []byte) []byte {
-	return stream.Compress[stream.Table13](dst, src, blockSize, false)
+	return stream.Compress[stream.Table13](dst, src, blockSize, stream.LZO1X)
 }
 
 // CompressLinuxOld is Compress with the output of LZO1X-1 ("lzo") in Linux

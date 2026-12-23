@@ -1,7 +1,7 @@
 // Copyright (c) 2026 William Floyd
 // SPDX-License-Identifier: MIT
 
-// Package lzotest holds what the tests of both formats share.
+// Package lzotest holds what the tests of the formats share.
 package lzotest
 
 import "fmt"
