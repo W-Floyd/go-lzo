@@ -36,3 +36,14 @@ var (
 func Decompress(dst, src []byte, limit int) ([]byte, error) {
 	return stream.Decompress1Z(dst, src, limit)
 }
+
+// DecompressDict is Decompress for what was compressed with a preset dictionary.
+// Only its last 49151 bytes count; an empty one is as none.
+//
+// A wrong or missing dictionary may go unnoticed: ErrCorrupt only means that a
+// distance reaches back past the start of the dictionary, a match repeats a
+// distance before there is one, or the end marker is not 17, 0, 0. dict is only
+// read, and the spare capacity of dst must not overlap it.
+func DecompressDict(dst, src, dict []byte, limit int) ([]byte, error) {
+	return stream.DecompressDict(dst, src, dict, limit, stream.LZO1Z)
+}

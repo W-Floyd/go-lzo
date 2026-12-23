@@ -10,12 +10,21 @@ const (
 	Bad      Ending = iota
 	Good            // with 17, 0, 0
 	OtherEnd        // with one of the other forms of the end marker
+	NoLast          // Bad for a repeat before any match, which the library accepts with a dictionary
 )
 
 // Reference decodes LZO1X, LZO1Y or LZO1Z as their FORMAT.md say, in the plainest
 // form. It returns the output, if at most limit bytes, and what follows the end
 // marker.
 func (f Format) Reference(in []byte, limit int) (out, rest []byte, end Ending) {
+	return f.ReferenceDict(in, nil, limit)
+}
+
+// ReferenceDict decodes with a preset dictionary, as lzo1x/SPEC-DICT.md says.
+func (f Format) ReferenceDict(in, dict []byte, limit int) (out, rest []byte, end Ending) {
+	out = append(out, dict[max(len(dict)-49151, 0):]...)
+	start := len(out)
+	limit += start
 	i := 0
 	next := func() int {
 		i++
@@ -107,9 +116,12 @@ func (f Format) Reference(in []byte, limit int) (out, rest []byte, end Ending) {
 			if i >= 3 && op == 17 && in[i-1] == 0 && in[i-2] == 0 {
 				end = Good
 			}
-			return out, in[i:], end
+			return out[start:], in[i:], end
 		}
-		if dist == 0 || dist > len(out) || len(out)+length > limit {
+		if dist == 0 {
+			return nil, nil, NoLast
+		}
+		if dist > len(out) || len(out)+length > limit {
 			return nil, nil, Bad
 		}
 		for range length {

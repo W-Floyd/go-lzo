@@ -241,6 +241,7 @@ func init() {
 type Input struct {
 	Name string
 	Data []byte
+	Dict []byte
 }
 
 // Generate makes one input of each kind for each size and seed.
@@ -248,7 +249,7 @@ func Generate(sizes []int, seed, seeds int) (all []Input) {
 	for _, k := range kinds {
 		for _, n := range sizes {
 			for s := seed; s < seed+seeds; s++ {
-				all = append(all, Input{fmt.Sprintf("%s-%d-%d", k.name, n, s), k.make(NewRNG(s*1000+n), n)})
+				all = append(all, Input{Name: fmt.Sprintf("%s-%d-%d", k.name, n, s), Data: k.make(NewRNG(s*1000+n), n)})
 				if k.name == "constant" {
 					break
 				}
@@ -265,7 +266,7 @@ func Tiny(longest map[int]int) (all []Input) {
 		for n := 0; n <= most; n++ {
 			b := make([]byte, n)
 			for more := true; more; {
-				all = append(all, Input{fmt.Sprintf("tiny%d-%x", k, b), append([]byte(nil), b...)})
+				all = append(all, Input{Name: fmt.Sprintf("tiny%d-%x", k, b), Data: append([]byte(nil), b...)})
 				more = false
 				for i := range b {
 					if b[i]++; int(b[i]) < k {

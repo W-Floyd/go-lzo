@@ -137,3 +137,14 @@ func formats() []format {
 	}
 	return []format{rle, y, z}
 }
+
+var dictFormats = []struct {
+	name       string
+	letter     byte
+	compress   func(dst, src, dict []byte, level int) []byte
+	decompress func(dst, src, dict []byte, limit int) ([]byte, error)
+}{
+	{"LZO1X", 'x', lzo1x.CompressDict, lzo1x.DecompressDict},
+	{"LZO1Y", 'y', lzo1y.CompressDict, lzo1y.DecompressDict},
+	{"LZO1Z", 'z', lzo1z.CompressDict, lzo1z.DecompressDict},
+}

@@ -34,6 +34,21 @@ type sized interface {
 	[LZO1X]byte | [LZORLE]byte | [LZO1Y]byte | [LZO1Z]byte
 }
 
+// dictionary is a parameter that takes no register in the loops without one.
+type dictionary interface {
+	none | [1][]byte
+}
+
+type none = [0][]byte
+
+func bytesOf[D dictionary](dict D) []byte {
+	if len(dict) == 0 {
+		return nil
+	}
+	i := 0 // a constant would have to be in range for both
+	return dict[i]
+}
+
 // tripleBase is the nearest distance of a triple.
 func tripleBase(format Format) int {
 	switch format {
@@ -48,20 +63,36 @@ func tripleBase(format Format) int {
 // Decompress1X is lzo1x.Decompress, and the others are those of their packages.
 // They are not generic so that all instances are made here.
 func Decompress1X(dst, src []byte, limit int) ([]byte, error) {
-	return decompress[[LZO1X]byte](dst, src, limit, fastest)
+	return decompress[[LZO1X]byte](dst, src, limit, fastest, none{})
 }
 
 // DecompressRLE wants src without the header.
 func DecompressRLE(dst, src []byte, limit int) ([]byte, error) {
-	return decompress[[LZORLE]byte](dst, src, limit, fastest)
+	return decompress[[LZORLE]byte](dst, src, limit, fastest, none{})
 }
 
 func Decompress1Y(dst, src []byte, limit int) ([]byte, error) {
-	return decompress[[LZO1Y]byte](dst, src, limit, fastest)
+	return decompress[[LZO1Y]byte](dst, src, limit, fastest, none{})
 }
 
 func Decompress1Z(dst, src []byte, limit int) ([]byte, error) {
-	return decompress[[LZO1Z]byte](dst, src, limit, fastest)
+	return decompress[[LZO1Z]byte](dst, src, limit, fastest, none{})
+}
+
+// DecompressDict is lzo1x.DecompressDict for any format but LZORLE.
+func DecompressDict(dst, src, dict []byte, limit int, format Format) ([]byte, error) {
+	return decompressDict(dst, src, dict, limit, fastest, format)
+}
+
+func decompressDict(dst, src, dict []byte, limit, speed int, format Format) ([]byte, error) {
+	d := [1][]byte{dict}
+	switch format {
+	case LZO1Y:
+		return decompress[[LZO1Y]byte](dst, src, limit, speed, d)
+	case LZO1Z:
+		return decompress[[LZO1Z]byte](dst, src, limit, speed, d)
+	}
+	return decompress[[LZO1X]byte](dst, src, limit, speed, d)
 }
 
 // How decompress decodes far from the ends of its buffers, for tests to compare.
@@ -70,7 +101,7 @@ const (
 	fastest        // decodeFast
 )
 
-func decompress[F sized](dst, src []byte, limit, speed int) ([]byte, error) {
+func decompress[F sized, D dictionary](dst, src []byte, limit, speed int, dict D) ([]byte, error) {
 	f := Format(len(*new(F)))
 	if limit < 0 {
 		return dst, ErrLimit
@@ -98,7 +129,7 @@ func decompress[F sized](dst, src []byte, limit, speed int) ([]byte, error) {
 		if room := min(left, cap(out)-len(out)); speed > exact && room >= fastOut && len(src)-i >= fastIn {
 			from := len(out)
 			var n int
-			n, i, run, last = decodeFast[F](out[:from+room], src, len(dst), from, i, run, last)
+			n, i, run, last = decodeFast[F, D](out[:from+room], src, len(dst), from, i, run, last, dict)
 			out = out[:n]
 			left -= n - from
 		}
@@ -201,11 +232,19 @@ func decompress[F sized](dst, src []byte, limit, speed int) ([]byte, error) {
 			run = pq & 3
 		}
 		last = dist
-		if dist > limit-left {
+		if dist > limit-left && (len(dict) == 0 || dist-(limit-left) > len(bytesOf(dict))) {
 			return dst, ErrCorrupt
 		}
 		if length > left {
 			return dst, ErrLimit
+		}
+		if len(dict) > 0 && dist > limit-left {
+			from := bytesOf(dict)
+			from = from[len(from)-(dist-(limit-left)):]
+			k := min(length, len(from))
+			out = append(out, from[:k]...)
+			left -= k
+			length -= k
 		}
 		out = appendMatch(out, dist, length)
 		left -= length

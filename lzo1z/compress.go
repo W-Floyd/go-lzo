@@ -13,5 +13,19 @@ import "github.com/W-Floyd/go-lzo/internal/lzo999"
 // point uses. Any other level panics. The spare capacity of dst must not
 // overlap src. Compress is safe for concurrent use.
 func Compress(dst, src []byte, level int) []byte {
-	return lzo999.Compress(dst, src, level, lzo999.LZO1Z)
+	return lzo999.Compress(dst, src, nil, level, lzo999.LZO1Z)
+}
+
+// CompressDict is Compress with a preset dictionary, which DecompressDict must be
+// given too. Only its last 49151 bytes count. Without one, or with an empty one,
+// the output is that of Compress.
+//
+// Nothing in the output tells that it needs a dictionary, or which: with a wrong
+// one it may decompress to wrong bytes without an error. So keep a checksum.
+// SPEC-DICT.md in lzo1x describes the compressor.
+//
+// The library's compress_dict is level 8. dict is only read, and the spare capacity
+// of dst must not overlap it either.
+func CompressDict(dst, src, dict []byte, level int) []byte {
+	return lzo999.Compress(dst, src, dict, level, lzo999.LZO1Z)
 }

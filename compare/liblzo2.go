@@ -63,6 +63,30 @@ static int decompress_other(char format, const unsigned char *in, size_t n, unsi
 	*m = l;
 	return r;
 }
+
+static int compress_dict(char format, int level, const unsigned char *in, size_t n, unsigned char *out, size_t *m, void *w, const unsigned char *dict, size_t d) {
+	lzo_uint l = 0;
+	int r;
+	switch (format) {
+	case 'x': r = lzo1x_999_compress_level(in, n, out, &l, w, dict, d, NULL, level); break;
+	case 'y': r = lzo1y_999_compress_level(in, n, out, &l, w, dict, d, NULL, level); break;
+	default: r = lzo1z_999_compress_level(in, n, out, &l, w, dict, d, NULL, level);
+	}
+	*m = l;
+	return r;
+}
+
+static int decompress_dict(char format, const unsigned char *in, size_t n, unsigned char *out, size_t *m, const unsigned char *dict, size_t d) {
+	lzo_uint l = *m;
+	int r;
+	switch (format) {
+	case 'x': r = lzo1x_decompress_dict_safe(in, n, out, &l, NULL, dict, d); break;
+	case 'y': r = lzo1y_decompress_dict_safe(in, n, out, &l, NULL, dict, d); break;
+	default: r = lzo1z_decompress_dict_safe(in, n, out, &l, NULL, dict, d);
+	}
+	*m = l;
+	return r;
+}
 */
 import "C"
 
@@ -122,6 +146,29 @@ func liblzo2DecompressOther(format byte) func(dst, src []byte) ([]byte, error) {
 	return func(dst, src []byte) ([]byte, error) {
 		n := C.size_t(len(dst))
 		if r := C.decompress_other(C.char(format), ptr(src), C.size_t(len(src)), ptr(dst), &n); r != 0 {
+			return nil, fmt.Errorf("liblzo2: error %d", r)
+		}
+		return dst[:n], nil
+	}
+}
+
+func liblzo2Dict(format byte, level int, dict []byte) func(dst, src []byte) []byte {
+	return func(dst, src []byte) []byte {
+		if len(src) == 0 {
+			src = make([]byte, 0, 1)
+		}
+		var n C.size_t
+		if r := C.compress_dict(C.char(format), C.int(level), ptr(src), C.size_t(len(src)), ptr(dst), &n, work, ptr(dict), C.size_t(len(dict))); r != 0 {
+			panic(fmt.Sprintf("liblzo2 compress: %d", r))
+		}
+		return dst[:n]
+	}
+}
+
+func liblzo2DecompressDict(format byte, dict []byte) func(dst, src []byte) ([]byte, error) {
+	return func(dst, src []byte) ([]byte, error) {
+		n := C.size_t(len(dst))
+		if r := C.decompress_dict(C.char(format), ptr(src), C.size_t(len(src)), ptr(dst), &n, ptr(dict), C.size_t(len(dict))); r != 0 {
 			return nil, fmt.Errorf("liblzo2: error %d", r)
 		}
 		return dst[:n], nil

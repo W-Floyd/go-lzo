@@ -75,13 +75,13 @@ var levels = [10]settings{
 
 var finders = sync.Pool{New: func() any { return newFinder() }}
 
-// Compress is lzo1x.Compress for any of the formats.
-func Compress(dst, src []byte, level int, format Format) []byte {
+// Compress is lzo1x.CompressDict for any of the formats.
+func Compress(dst, src, dict []byte, level int, format Format) []byte {
 	if level < 1 || level > 9 {
 		panic(fmt.Sprintf("%s: level %d is not in 1..9", [...]string{"lzo1x", "lzo1y", "lzo1z"}[format], level))
 	}
 	f := finders.Get().(*finder)
-	f.begin(src)
+	f.begin(src, dict)
 	switch set := &levels[level]; format {
 	case LZO1X:
 		dst = parse[[LZO1X]byte](dst, f, set)
@@ -99,10 +99,13 @@ func parse[F sized](dst []byte, f *finder, set *settings) []byte {
 	c := classesOf[F]()
 	w := writer[F]{out: dst, src: f.src, start: len(dst)}
 	n := len(f.src)
-	p := 0
+	p := f.start
 	f.ranked = set.chain > 32 // else it does not pay
 	f.stepped = set.shorten
-	m := f.search(p, set.chain)
+	if c.repeat && set.shorten {
+		f.search(p, set.chain) // for its own length
+	}
+	var m match // the first byte is always a literal, even if a dictionary has it
 	for p < n {
 		if !c.usable(m, w.run, w.written()) {
 			w.run++

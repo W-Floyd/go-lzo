@@ -50,26 +50,37 @@ const (
 )
 
 // comparer runs every way to decompress on buffers beside pages that fault.
-type comparer struct{ src, dst guarded }
+type comparer struct{ src, dst, dict guarded }
 
 func newComparer(t testing.TB) *comparer {
-	return &comparer{newGuarded(t, most), newGuarded(t, most)}
+	c := &comparer{newGuarded(t, most), newGuarded(t, most), newGuarded(t, 1<<16)}
+	r := rand.New(rand.NewPCG(7, 7))
+	for i := range c.dict {
+		c.dict[i] = byte(r.Uint32())
+	}
+	if err := syscall.Mprotect(c.dict, syscall.PROT_READ); err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
-func decompressAt(dst, src []byte, limit, speed int, format Format) ([]byte, error) {
+func decompressAt(dst, src, dict []byte, limit, speed int, format Format) ([]byte, error) {
+	if dict != nil {
+		return decompressDict(dst, src, dict, limit, speed, format)
+	}
 	switch format {
 	case LZORLE:
-		return decompress[[LZORLE]byte](dst, src, limit, speed)
+		return decompress[[LZORLE]byte](dst, src, limit, speed, none{})
 	case LZO1Y:
-		return decompress[[LZO1Y]byte](dst, src, limit, speed)
+		return decompress[[LZO1Y]byte](dst, src, limit, speed, none{})
 	case LZO1Z:
-		return decompress[[LZO1Z]byte](dst, src, limit, speed)
+		return decompress[[LZO1Z]byte](dst, src, limit, speed, none{})
 	}
-	return decompress[[LZO1X]byte](dst, src, limit, speed)
+	return decompress[[LZO1X]byte](dst, src, limit, speed, none{})
 }
 
 // compare gives a dst that has prefix bytes and room for limit+spare more.
-func (c *comparer) compare(t testing.TB, stream []byte, prefix, limit, spare int, format Format) {
+func (c *comparer) compare(t testing.TB, stream, dict []byte, prefix, limit, spare int, format Format) {
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	var want []byte
 	var wantErr error
@@ -81,17 +92,17 @@ func (c *comparer) compare(t testing.TB, stream []byte, prefix, limit, spare int
 			for i := range dst {
 				dst[i] = canary
 			}
-			out, err := decompressAt(dst[:prefix], src, limit, speed, format)
+			out, err := decompressAt(dst[:prefix], src, dict, limit, speed, format)
 			if speed == exact && !atEnd {
 				want, wantErr = bytes.Clone(out), err
 			}
 			if err != wantErr || !bytes.Equal(out, want) {
-				t.Fatalf("speed %d, prefix %d, limit %d, spare %d, format %d: %d bytes, error %v, want %d, %v\n%x",
-					speed, prefix, limit, spare, format, len(out), err, len(want), wantErr, stream)
+				t.Fatalf("speed %d, dictionary %d, prefix %d, limit %d, spare %d, format %d: %d bytes, error %v, want %d, %v\n%x",
+					speed, len(dict), prefix, limit, spare, format, len(out), err, len(want), wantErr, stream)
 			}
 			for i, b := range dst {
 				if (i < prefix || i >= prefix+limit) && b != canary {
-					t.Fatalf("speed %d, prefix %d, limit %d, spare %d, format %d: wrote byte %d\n%x", speed, prefix, limit, spare, format, i, stream)
+					t.Fatalf("speed %d, dictionary %d, prefix %d, limit %d, spare %d, format %d: wrote byte %d\n%x", speed, len(dict), prefix, limit, spare, format, i, stream)
 				}
 			}
 		}
@@ -115,36 +126,41 @@ func TestFast(t *testing.T) {
 		if r.IntN(20) == 0 {
 			count = 400
 		}
-		stream, n := streamtest.Format(format).Instructions(r, count)
+		var dict []byte // none, or one up to more than counts
+		if format != LZORLE && r.IntN(2) == 0 {
+			size := []int{r.IntN(64), r.IntN(3000), 16384 + r.IntN(4), 49151 + r.IntN(3), r.IntN(len(c.dict))}[r.IntN(5)]
+			dict = c.dict.put(size, r.IntN(2) == 0)
+		}
+		stream, n := streamtest.Format(format).InstructionsDict(r, count, min(len(dict), 49151))
 		if n > most-1000 || len(stream) > most {
 			t.Fatal("too long")
 		}
-		out, err := decompressAt(nil, stream, n, exact, format)
+		out, err := decompressAt(nil, stream, dict, n, exact, format)
 		if err == nil {
 			accepted++
 		}
 		if format != LZORLE {
-			if want, _, end := streamtest.Format(format).Reference(stream, n); (end == streamtest.Good) != (err == nil) || !bytes.Equal(out, want) {
+			if want, _, end := streamtest.Format(format).ReferenceDict(stream, dict, n); (end == streamtest.Good) != (err == nil) || !bytes.Equal(out, want) {
 				t.Fatalf("format %d: %d bytes, error %v, differs from the reference\n%x", format, len(out), err, stream)
 			}
 		}
 		prefix := r.IntN(2) * r.IntN(50)
-		c.compare(t, stream, prefix, n, 0, format)
-		c.compare(t, stream, prefix, n, r.IntN(100), format)
-		c.compare(t, stream, prefix, r.IntN(n+1), r.IntN(100), format)
-		c.compare(t, stream, 0, n, 0, (format+1)%4)
+		c.compare(t, stream, dict, prefix, n, 0, format)
+		c.compare(t, stream, dict, prefix, n, r.IntN(100), format)
+		c.compare(t, stream, dict, prefix, r.IntN(n+1), r.IntN(100), format)
+		c.compare(t, stream, dict, 0, n, 0, (format+1)%4)
 		// An end marker, perhaps in another form, far from the end.
 		early := append(bytes.Clone(stream), stream[:min(len(stream), 20)]...)
-		c.compare(t, early, prefix, n, r.IntN(100), format)
+		c.compare(t, early, dict, prefix, n, r.IntN(100), format)
 		early[len(stream)-3] = byte(16 + r.IntN(8))
 		early[len(stream)-2] = byte(r.IntN(4))
-		c.compare(t, early, prefix, n+60, r.IntN(100), format)
+		c.compare(t, early, dict, prefix, n+60, r.IntN(100), format)
 		for range 4 {
 			stream = streamtest.Damage(r, stream)
 			if len(stream) == 0 {
 				break
 			}
-			c.compare(t, stream, prefix, n+r.IntN(100), r.IntN(2)*r.IntN(100), format)
+			c.compare(t, stream, dict, prefix, n+r.IntN(100), r.IntN(2)*r.IntN(100), format)
 		}
 	}
 	if accepted < rounds*8/10 {
@@ -153,16 +169,30 @@ func TestFast(t *testing.T) {
 }
 
 func FuzzFast(f *testing.F) {
-	for seed := range 40 {
+	for seed := range 80 {
 		format := seed % int(streamtest.Formats)
-		stream, n := streamtest.Format(format).Instructions(rand.New(rand.NewPCG(uint64(seed), 1)), 30)
-		f.Add(stream, uint16(n), byte(seed), byte(format))
+		dict := []int{0, 5, 3000, 40000}[seed/4%4]
+		if format == int(LZORLE) {
+			dict = 0
+		}
+		stream, n := streamtest.Format(format).InstructionsDict(rand.New(rand.NewPCG(uint64(seed), 1)), 30, dict)
+		f.Add(stream, uint16(n), byte(seed), byte(format), uint16(dict))
 	}
 	c := newComparer(f)
-	f.Fuzz(func(t *testing.T, stream []byte, limit uint16, spare, format byte) {
+	f.Fuzz(func(t *testing.T, stream []byte, limit uint16, spare, format byte, dict uint16) {
 		if len(stream) > most {
 			return
 		}
-		c.compare(t, stream, int(spare>>4), int(limit), int(spare), Format(format%4))
+		var d []byte
+		if dict > 0 {
+			d = c.dict.put(int(dict), true)
+			out, err := decompressDict(nil, stream, d, int(limit), fastest, Format(format%4))
+			if f := streamtest.Format(format % 4); f != streamtest.LZORLE {
+				if want, _, end := f.ReferenceDict(stream, d, int(limit)); (end == streamtest.Good) != (err == nil || err == ErrTrailing) || !bytes.Equal(out, want) && err == nil {
+					t.Fatalf("format %d: %d bytes, error %v, differs from the reference\n%x", f, len(out), err, stream)
+				}
+			}
+		}
+		c.compare(t, stream, d, int(spare>>4), int(limit), int(spare), Format(format%4))
 	})
 }

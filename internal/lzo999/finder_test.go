@@ -23,7 +23,7 @@ func TestReuse(t *testing.T) {
 }
 
 func parseWith(f *finder, src []byte, level int) []byte {
-	f.begin(src)
+	f.begin(src, nil)
 	defer f.end()
 	return parse[[LZO1Z]byte](nil, f, &levels[level])
 }

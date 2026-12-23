@@ -55,14 +55,29 @@ block, err := lzo1z.Decompress(nil, out, 4096)
 Nothing in a stream tells LZO1X, LZO1Y and LZO1Z apart. The wrong package may
 return wrong output without an error, and `lzo1y` never refuses LZO1X data.
 
-Missing are preset dictionaries and the library's older formats: LZO1, LZO1A,
-LZO1B, LZO1C, LZO1F and LZO2A.
+All three take a preset dictionary, as the library's `compress_level` and
+`decompress_dict_safe` do. A wrong one may go unnoticed, so keep a checksum.
+
+```go
+out := lzo1x.CompressDict(nil, block, dict, 8) // of dict, the last 49151 bytes count
+block, err := lzo1x.DecompressDict(nil, out, dict, 4096)
+```
+
+`Optimize`, in `lzo1x` and `lzo1y`, is the library's `lzo1x_optimize`: it rewrites a
+block to decode faster, at the same size. lzop 1.04 does this to its levels 7 to 9.
+
+```go
+out, err := lzo1x.Optimize(nil, lzo1x.Compress(nil, block, 9), len(block))
+```
+
+Missing are the library's older formats: LZO1, LZO1A, LZO1B, LZO1C, LZO1F and LZO2A.
 
 LZO and the kernel are GPL. This was written without access to their source,
 from descriptions of the compressors' behaviour ([LZO1X-999](lzo1x/SPEC.md),
 [LZO1X-1](lzo1x/SPEC-1.md), LZO1X-1 in Linux [since 3.9](lzo1x/SPEC-LINUX.md) and
 [before](lzo1x/SPEC-LINUX-OLD.md), [LZO-RLE](lzorle/SPEC.md),
-[LZO1Y-999](lzo1y/SPEC.md), [LZO1Y-1](lzo1y/SPEC-1.md), [LZO1Z-999](lzo1z/SPEC.md))
+[LZO1Y-999](lzo1y/SPEC.md), [LZO1Y-1](lzo1y/SPEC-1.md), [LZO1Z-999](lzo1z/SPEC.md),
+[preset dictionaries](lzo1x/SPEC-DICT.md), [`Optimize`](lzo1x/SPEC-OPTIMIZE.md))
 and the formats ([LZO1X](lzo1x/FORMAT.md), [LZO-RLE](lzorle/FORMAT.md),
 [LZO1Y](lzo1y/FORMAT.md), [LZO1Z](lzo1z/FORMAT.md)), and compared with the originals
 as black boxes.
@@ -84,3 +99,10 @@ for the kernel's two compressors, and `LZORLE_ORACLE` for `./lzorle`, all withou
 the level. `LZO1Y_ORACLE` and `LZO1Z_ORACLE` take the level, `LZO1Y_1_ORACLE` does
 not. `LZO1Y_DECODER` and `LZO1Z_DECODER` are decompressors, which read records of
 `[u32le limit][u32le n][n bytes]` and answer with `[i32le error][u32le m][m bytes]`.
+
+`LZO1X_DICT_ORACLE` and `LZO1X_DICT_DECODER`, and the same for LZO1Y and LZO1Z, are
+such programs for preset dictionaries, which get `[u32le n][n bytes]` of a dictionary
+before the `[u32le n][n bytes]` of each input.
+
+`LZO1X_OPTIMIZE_ORACLE` and `LZO1Y_OPTIMIZE_ORACLE` get `[u32le n][n bytes]` of a valid
+block and answer with `[u32le m][m bytes]`.

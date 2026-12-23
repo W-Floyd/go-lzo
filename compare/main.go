@@ -43,6 +43,7 @@ func main() {
 	corpus := load(flag.Args())
 	speed(corpus)
 	others(corpus)
+	dictionaries(corpus)
 	exact(corpus)
 	damage(corpus)
 }
@@ -221,6 +222,37 @@ func others(corpus []file) {
 			fmt.Printf(" %s %d", c.name, same)
 		}
 		fmt.Println()
+	}
+}
+
+// dictionaries measures with one from the start of each file, and compares our
+// bytes with liblzo2's at all levels.
+func dictionaries(corpus []file) {
+	r := rand.New(rand.NewPCG(7, 8))
+	for _, from := range corpus {
+		dict := from.data[:min(len(from.data)/4, 64<<10)]
+		sets, heading := split([]file{from})
+		dst := room(128 << 10)
+		fmt.Printf("\n%s with a dictionary of %d bytes, MB/s (size in %%)\n%s\n", from.name, len(dict), heading)
+		for _, f := range dictFormats {
+			ours := compressor{"ours", func(dst, src []byte) []byte { return f.compress(dst[:0], src, dict, 8) }}
+			theirs := compressor{"liblzo2", liblzo2Dict(f.letter, 8, dict)}
+			compression("ours "+f.name, ours, sets, dst)
+			compression("liblzo2 "+f.name, theirs, sets, dst)
+			un := decompressor{"ours", func(dst, src []byte) ([]byte, error) { return f.decompress(dst[:0], src, dict, len(dst)) }}
+			theirUn := decompressor{"liblzo2", liblzo2DecompressDict(f.letter, dict)}
+			decompression("ours un-"+f.name, un, ours, sets, dst)
+			decompression("liblzo2 un-"+f.name, theirUn, ours, sets, dst)
+			same := 0
+			for i := range *pieces {
+				in := pick(r, corpus)
+				level := 1 + i%9
+				if bytes.Equal(f.compress(nil, in, dict, level), liblzo2Dict(f.letter, level, dict)(room(len(in)), in)) {
+					same++
+				}
+			}
+			fmt.Printf("%d of %d pieces with liblzo2's bytes\n", same, *pieces)
+		}
 	}
 }
 

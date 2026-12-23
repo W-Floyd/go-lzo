@@ -60,7 +60,7 @@ var periods = [8]period{
 // and nothing is unusual or wrong. It starts and stops before an opcode, src[i],
 // that follows run literals; n is the end of the output, which began at base,
 // and last the last distance, which only LZO1Z needs.
-func decodeFast[F sized](buf, src []byte, base, n, i, run, last int) (int, int, int, int) {
+func decodeFast[F sized, D dictionary](buf, src []byte, base, n, i, run, last int, dict D) (int, int, int, int) {
 	f := Format(len(*new(F)))
 	if f != LZO1Z {
 		last = 0 // so that it takes no register
@@ -179,7 +179,21 @@ func decodeFast[F sized](buf, src []byte, base, n, i, run, last int) (int, int, 
 			next = i + 2 + tail
 		}
 		if dist > n-base {
-			return n, i, run, last
+			before, d := dist-(n-base), bytesOf(dict)
+			if len(dict) == 0 || before > len(d) {
+				return n, i, run, last
+			}
+			if before < length+31 {
+				copySeam(buf, n, base, d, before, length)
+				goto copied
+			}
+			from := len(d) - before
+			copy16(buf, n, d, from)
+			copy16(buf, n+16, d, from+16)
+			for k := 32; k < length; k += 16 {
+				copy16(buf, n+k, d, from+k)
+			}
+			goto copied
 		}
 		switch {
 		case dist >= 16:
@@ -199,6 +213,7 @@ func decodeFast[F sized](buf, src []byte, base, n, i, run, last int) (int, int, 
 				store64(buf, n+k, v)
 			}
 		}
+	copied:
 		n += length
 		store32(buf, n, uint32(v>>16))
 		n += tail
@@ -209,6 +224,18 @@ func decodeFast[F sized](buf, src []byte, base, n, i, run, last int) (int, int, 
 		}
 	}
 	return n, i, run, last
+}
+
+// copySeam copies a match that starts before bytes from the end of dict and may
+// run on into the output, which starts at buf[base], and over itself.
+//
+//go:noinline
+func copySeam(buf []byte, n, base int, dict []byte, before, length int) {
+	end := n + length
+	n += copy(buf[n:end], dict[len(dict)-before:])
+	for n < end {
+		n += copy(buf[n:end], buf[base:n])
+	}
 }
 
 // swapped gives the first two bytes of w as a number, high byte first.

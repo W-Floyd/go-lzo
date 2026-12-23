@@ -32,6 +32,12 @@ func (f Format) near() (dist, length int) {
 // Instructions makes a stream of random instructions, most of them valid, with
 // the sizes and distances where the code differs, and the size of its output.
 func (f Format) Instructions(r *rand.Rand, count int) (b []byte, n int) {
+	return f.InstructionsDict(r, count, 0)
+}
+
+// InstructionsDict does so for a dictionary of a length, up to 49151, of which
+// it favours the ends.
+func (f Format) InstructionsDict(r *rand.Rand, count, dict int) (b []byte, n int) {
 	run, last := 0, 0
 	near, longest := f.near()
 	if r.IntN(4) == 0 { // enough for far matches, or what reads as a zero run
@@ -64,6 +70,26 @@ func (f Format) Instructions(r *rand.Rand, count int) (b []byte, n int) {
 			b = append(b, byte(d&3<<2|run), byte(d>>2))
 		}
 	}
+	if len(b) == 0 && dict > 16384 && r.IntN(2) == 0 { // 16 and 17 are the only matches a stream can start with
+		last = 16385 + r.IntN(min(dict, 32767)-16384)
+		if r.IntN(3) == 0 {
+			last = min(dict, 32767)
+		}
+		run = r.IntN(4)
+		if n = 3; r.IntN(2) == 0 {
+			b = append(b, 17)
+		} else {
+			n = 10 + r.IntN(600)
+			b = append(b, 16)
+			number(n - 9)
+		}
+		two(last-16384, true)
+		tail()
+	} else if len(b) == 0 && dict > 0 && r.IntN(2) == 0 {
+		run = 1 + r.IntN(1+r.IntN(238))
+		b = append(b, byte(17+run))
+		tail()
+	}
 	for range count {
 		if run == 0 && r.IntN(3) == 0 || n == 0 {
 			run = 4 + r.IntN(20)
@@ -79,9 +105,17 @@ func (f Format) Instructions(r *rand.Rand, count int) (b []byte, n int) {
 			tail()
 			continue
 		}
-		dist := 1 + r.IntN(n)
+		dist := 1 + r.IntN(n+dict)
 		if r.IntN(2) == 0 {
-			dist = 1 + r.IntN(min(n, 40))
+			dist = 1 + r.IntN(min(n+dict, 40))
+		}
+		if dict > 0 {
+			switch r.IntN(8) {
+			case 0, 1:
+				dist = n + 1 + r.IntN(min(dict, 40))
+			case 2:
+				dist = n + dict - r.IntN(min(dict, 4))
+			}
 		}
 		was := run
 		run = r.IntN(4)

@@ -209,12 +209,21 @@ func remembered(r *RNG, n int) (b []byte, cut int) {
 	return b, min(cut, len(b))
 }
 
-// GenerateRemembered makes inputs for lzo1z/SPEC.md, "Remembered matches".
-func GenerateRemembered(seed, seeds int) (all []Input) {
+// GenerateRemembered makes inputs for lzo1z/SPEC.md, "Remembered matches", with
+// part of each as its dictionary if dicts is set.
+func GenerateRemembered(seed, seeds int, dicts bool) (all []Input) {
 	for s := seed; s < seed+seeds; s++ {
 		r := NewRNG(s)
-		b, _ := remembered(r, 1+r.N(4)*r.N(4000))
-		all = append(all, Input{fmt.Sprintf("remembered-%d", s), b})
+		b, cut := remembered(r, 1+r.N(4)*r.N(4000))
+		in := Input{Data: b}
+		if dicts {
+			if r.N(3) == 0 {
+				cut = r.N(len(b))
+			}
+			in = split(b, cut)
+		}
+		in.Name = fmt.Sprintf("remembered-%d", s)
+		all = append(all, in)
 	}
 	return all
 }
@@ -235,7 +244,7 @@ func GenerateClasses(sizes []int, seed, seeds int) (all []Input) {
 	for _, k := range []kind{{"classes", classes}, {"again", again}, {"descending", descending}} {
 		for _, n := range sizes {
 			for s := seed; s < seed+seeds; s++ {
-				all = append(all, Input{fmt.Sprintf("%s-%d-%d", k.name, n, s), k.make(NewRNG(s*1000+n), n)})
+				all = append(all, Input{Name: fmt.Sprintf("%s-%d-%d", k.name, n, s), Data: k.make(NewRNG(s*1000+n), n)})
 			}
 		}
 	}
@@ -245,10 +254,10 @@ func GenerateClasses(sizes []int, seed, seeds int) (all []Input) {
 func levelGroups(seed, seeds int) []group {
 	runs := Generate([]int{0}, 0, 1)
 	for n := range 700 {
-		runs = append(runs, Input{fmt.Sprintf("noise-%d", n), Symbols(256)(NewRNG(seed+n), n)})
+		runs = append(runs, Input{Name: fmt.Sprintf("noise-%d", n), Data: Symbols(256)(NewRNG(seed+n), n)})
 	}
 	for n := range 6500 {
-		runs = append(runs, Input{fmt.Sprintf("constant-%d", n), make([]byte, n)})
+		runs = append(runs, Input{Name: fmt.Sprintf("constant-%d", n), Data: make([]byte, n)})
 	}
 	return []group{
 		{"tiny", Tiny(map[int]int{2: 14, 3: 9, 4: 7})},
@@ -256,7 +265,7 @@ func levelGroups(seed, seeds int) []group {
 		{"short", Generate([]int{10, 30, 100, 300, 1000}, seed, 60*seeds)},
 		{"blocks", Generate([]int{4096}, seed, 200*seeds)},
 		{"classes", GenerateClasses([]int{4096, 9000, 25000, 70000}, seed, 200*seeds)},
-		{"remembered", GenerateRemembered(seed, 3000*seeds)},
+		{"remembered", GenerateRemembered(seed, 3000*seeds, false)},
 		{"large", Generate([]int{17000, 40000, 70000, 200000}, seed, 4*seeds)},
 		{"huge", Generate([]int{500000}, seed, seeds)},
 	}
@@ -265,8 +274,12 @@ func levelGroups(seed, seeds int) []group {
 // Written checks streams as the compressor writes them.
 func Written(t *testing.T, c Compressor, decompress decompress, examples []Example) {
 	Examples(t, decompress, examples)
+	written(t, c, examples)
+}
+
+func written(t *testing.T, c Compressor, examples []Example) {
 	for _, e := range examples {
-		if got, want := c.Compress(nil, e.Output(t)), e.Input(t); !bytes.Equal(got, want) {
+		if got, want := c.run(nil, Input{Data: e.Output(t), Dict: e.Dictionary(t)}), e.Input(t); !bytes.Equal(got, want) {
 			t.Errorf("%s: %s gives % x, want % x", e.Name, c.Name, got, want)
 		}
 	}
@@ -277,7 +290,7 @@ func Written(t *testing.T, c Compressor, decompress decompress, examples []Examp
 func RoundTrip(t *testing.T, c Compressor, per int, in Input, decompressors ...decompress) {
 	t.Helper()
 	prefix := []byte("kept")
-	out := c.Compress(prefix, in.Data)
+	out := c.run(prefix, in)
 	if !bytes.HasPrefix(out, prefix) {
 		t.Fatalf("%s: %s lost the start of dst", in.Name, c.Name)
 	}
@@ -298,7 +311,7 @@ func RoundTrips(t *testing.T, c Compressor, per int, decompressors ...decompress
 	all := append(LevelInputs(2), GenerateClasses([]int{4096, 60000}, 0, 3)...)
 	all = append(all, Tiny(map[int]int{2: 9, 3: 6})...)
 	for n := range 600 {
-		all = append(all, Input{fmt.Sprintf("constant-%d", n), make([]byte, n)})
+		all = append(all, Input{Name: fmt.Sprintf("constant-%d", n), Data: make([]byte, n)})
 	}
 	t.Run(c.Name, func(t *testing.T) {
 		t.Parallel()

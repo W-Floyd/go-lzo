@@ -15,6 +15,11 @@ import (
 // records.
 func Oracle(t testing.TB, all []Input, name string, args ...string) [][]byte {
 	t.Helper()
+	return oracle(t, all, false, name, args...)
+}
+
+func oracle(t testing.TB, all []Input, dicts bool, name string, args ...string) [][]byte {
+	t.Helper()
 	cmd := exec.Command(name, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -30,6 +35,10 @@ func Oracle(t testing.TB, all []Input, name string, args ...string) [][]byte {
 	go func() {
 		w := bufio.NewWriter(stdin)
 		for _, in := range all {
+			if dicts {
+				binary.Write(w, binary.LittleEndian, uint32(len(in.Dict)))
+				w.Write(in.Dict)
+			}
 			binary.Write(w, binary.LittleEndian, uint32(len(in.Data)))
 			w.Write(in.Data)
 		}

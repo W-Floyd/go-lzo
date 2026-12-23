@@ -21,6 +21,21 @@ type Compressor struct {
 	Block    int // size of the blocks it works in, where inputs should have edges, or 0
 	Oracle   string
 	Args     []string // for the oracle
+
+	// CompressDict is instead of Compress, for inputs with a dictionary. The
+	// oracle then gets [u32le n][n bytes] of that before each input.
+	CompressDict func(dst, src, dict []byte) []byte
+}
+
+func (c Compressor) run(dst []byte, in Input) []byte {
+	if c.CompressDict != nil {
+		return c.CompressDict(dst, in.Data, in.Dict)
+	}
+	return c.Compress(dst, in.Data)
+}
+
+func (c Compressor) ask(t testing.TB, all []Input) [][]byte {
+	return oracle(t, all, c.CompressDict != nil, os.Getenv(c.Oracle), c.Args...)
 }
 
 // GoldenInputs is for a compressor that works in blocks of a size.
@@ -62,7 +77,7 @@ func Golden(t *testing.T, compressors []Compressor, all []Input, file string, up
 			lines[i] = in.Name
 		}
 		for _, c := range compressors {
-			for i, out := range Oracle(t, all, os.Getenv(c.Oracle), c.Args...) {
+			for i, out := range c.ask(t, all) {
 				lines[i] += " " + sum(out)
 			}
 		}
@@ -90,7 +105,7 @@ func Golden(t *testing.T, compressors []Compressor, all []Input, file string, up
 				if len(sums) != len(compressors) {
 					t.Fatalf("%s: %d sums", in.Name, len(sums))
 				}
-				if sum(c.Compress(nil, in.Data)) != sums[i] {
+				if sum(c.run(nil, in)) != sums[i] {
 					t.Errorf("%s differs", in.Name)
 				}
 			}
@@ -105,16 +120,15 @@ func CompareOracles(t *testing.T, compressors []Compressor, seedName, seedsName 
 	seed, seeds := number(seedName, 1000), number(seedsName, 1)
 	for _, c := range compressors {
 		t.Run(c.Name, func(t *testing.T) {
-			program := os.Getenv(c.Oracle)
-			if program == "" {
+			if os.Getenv(c.Oracle) == "" {
 				t.Skip(c.Oracle, "is not set")
 			}
-			for _, g := range append(groups(c.Block, seed, seeds), group{"more", more}) {
+			for _, g := range append(groups(c, seed, seeds), group{"more", more}) {
 				t.Run(g.name, func(t *testing.T) {
 					t.Parallel()
 					wrong := 0
-					for i, want := range Oracle(t, g.all, program, c.Args...) {
-						if !bytes.Equal(c.Compress(nil, g.all[i].Data), want) {
+					for i, want := range c.ask(t, g.all) {
+						if !bytes.Equal(c.run(nil, g.all[i]), want) {
 							if wrong++; wrong <= 5 {
 								t.Errorf("%s differs", g.all[i].Name)
 							}
@@ -139,13 +153,17 @@ type group struct {
 	all  []Input
 }
 
-func groups(block, seed, seeds int) []group {
+func groups(c Compressor, seed, seeds int) []group {
+	block := c.Block
+	if c.CompressDict != nil {
+		return dictGroups(seed, seeds)
+	}
 	if block == 0 {
 		return levelGroups(seed, seeds)
 	}
 	var constants, strings, ends []Input
 	for n := range 7000 {
-		constants = append(constants, Input{fmt.Sprintf("constant-%d", n), make([]byte, n)})
+		constants = append(constants, Input{Name: fmt.Sprintf("constant-%d", n), Data: make([]byte, n)})
 	}
 	for _, length := range []int{3, 4, 5, 8, 9, 10, 11, 33, 34, 259, 260, 261, 262, 263, 264, 265, 266, 516} {
 		for _, near := range []int{2048, 16384, 32768, 32831, 32895, 40000, 48511, 49151} {

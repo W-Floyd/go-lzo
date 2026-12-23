@@ -45,7 +45,7 @@ func TestWritten(t *testing.T) {
 // of the real library's output at levels 1 to 9.
 func TestGolden(t *testing.T) {
 	all := append(lzotest.LevelInputs(3), lzotest.GenerateClasses([]int{4096, 60000}, 0, 12)...)
-	all = append(all, lzotest.GenerateRemembered(0, 60)...)
+	all = append(all, lzotest.GenerateRemembered(0, 60, false)...)
 	all = append(all, lzotest.RememberedChains()...)
 	lzotest.Golden(t, levels(), all, "testdata/golden.txt", *update)
 }

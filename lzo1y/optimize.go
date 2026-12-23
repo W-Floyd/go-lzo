@@ -1,0 +1,25 @@
+// Copyright (c) 2026 William Floyd
+// SPDX-License-Identifier: MIT
+
+package lzo1y
+
+import "github.com/W-Floyd/go-lzo/internal/stream"
+
+// Optimize appends the block src to dst as lzo1y_optimize rewrites it, and
+// returns the extended slice. The result has the same size and expands to the
+// same data, but decodes faster. lzo1x/SPEC-OPTIMIZE.md describes it.
+//
+// To match the library use it once, on the compressor's own output: a second
+// pass can change the block again.
+//
+// It refuses what Decompress does with that limit, with the same error, and then
+// returns dst as given, for ErrTrailing too. The spare capacity of dst must not
+// overlap src. Memory use follows the size of the data. Optimize is safe for
+// concurrent use.
+func Optimize(dst, src []byte, limit int) ([]byte, error) {
+	plain, err := Decompress(nil, src, limit)
+	if err != nil {
+		return dst, err
+	}
+	return stream.Optimize(dst, src, plain, stream.LZO1Y), nil
+}

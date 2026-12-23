@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"math"
 	"math/bits"
+	"slices"
 )
 
 const (
@@ -61,7 +62,7 @@ func (f *finder) step(length int) match {
 // The rings are indexed by position, so that small inputs touch only their
 // start.
 type finder struct {
-	src     []byte
+	src     []byte // the input, after what is in reach of the dictionary
 	base    int
 	next    int  // the first position not entered
 	ranked  bool // whether ranks is kept, for searches that leave their chain
@@ -79,16 +80,28 @@ type finder struct {
 	// Differences tell how many candidates lie between two positions.
 	ranks [ringSize]uint16
 	own   [ringSize]uint16
+
+	start  int    // of the input in src
+	joined []byte // backs src if there is a dictionary
 }
 
 const (
 	lastStamp = math.MaxUint16
 	slide     = lastStamp - maxDist
+
+	maxJoined = 1 << 20 // a larger buffer is not kept for the next input
 )
 
 func newFinder() *finder { return &finder{base: 1} }
 
-func (f *finder) begin(src []byte) {
+func (f *finder) begin(src, dict []byte) {
+	f.start = 0
+	if len(dict) > 0 {
+		dict = dict[max(len(dict)-maxDist, 0):]
+		f.start = len(dict)
+		f.joined = append(append(slices.Grow(f.joined[:0], len(dict)+len(src)), dict...), src...)
+		src = f.joined
+	}
 	f.src = src
 	f.next = 0
 	if f.base+len(src) > lastStamp+1 {
@@ -101,6 +114,9 @@ func (f *finder) begin(src []byte) {
 func (f *finder) end() {
 	f.base += len(f.src)
 	f.src = nil
+	if cap(f.joined) > maxJoined {
+		f.joined = nil
+	}
 }
 
 // stamp gives the stamp of position i, the latest so far, making room for it if

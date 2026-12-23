@@ -3,7 +3,7 @@
 Measures `lzo1x` against the other pure Go packages for LZO1X and against liblzo2:
 speed, size, whose bytes each compressor gives, and what each decompressor does
 with damaged input. It also measures `lzorle`, `lzo1y` and `lzo1z`, the last two
-against liblzo2, whose bytes they must give. It is a module of its own, so that
+against liblzo2, whose bytes they must give, and preset dictionaries in the same way. It is a module of its own, so that
 go-lzo needs none of them.
 
 It needs cgo, `pkg-config` and liblzo2 2.10 (`brew install lzo`, `apt install
