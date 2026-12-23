@@ -37,6 +37,37 @@ func (w *Writer) Finish() []byte {
 
 // Match writes the pending literals before p and a match there.
 func (w *Writer) Match(p, length, dist int) {
+	n, run := len(w.Out), p-w.Done
+	if run > 18 || length > 33 || dist > maxDistMid || cap(w.Out)-n < 32 || len(w.Src)-w.Done < 20 {
+		w.match(p, length, dist)
+		return
+	}
+	// Whole words cost less than short copies, and branches on the sizes would
+	// be hard to predict.
+	out := w.Out[:n+32]
+	if run <= 3 {
+		if run > 0 {
+			out[w.tail] |= byte(run)
+		}
+	} else {
+		out[n] = byte(run - 3)
+		n++
+	}
+	copy16(out, n, w.Src, w.Done)
+	store32(out, n+16, load32(w.Src, w.Done+16))
+	n += run
+	d := uint32(dist - 1)
+	mid := uint32(30+length) | d<<10
+	near := uint32(length-1)<<5 | d&7<<2 | d>>3<<8
+	far := uint32((int32(maxDistNr-dist) | int32(8-length)) >> 31) // not near
+	store32(out, n, near^(near^mid)&far)
+	n += 2 + int(far&1)
+	w.Out = out[:n]
+	w.tail = n - 2
+	w.Done = p + length
+}
+
+func (w *Writer) match(p, length, dist int) {
 	w.literals(p)
 	d := dist - 1
 	switch {

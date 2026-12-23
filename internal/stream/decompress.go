@@ -22,6 +22,16 @@ var (
 // Decompress is lzo1x.Decompress, whose contract it follows. With rle set it
 // takes LZO-RLE's zero runs too; src then starts after the header.
 func Decompress(dst, src []byte, limit int, rle bool) ([]byte, error) {
+	return decompress(dst, src, limit, rle, fastest)
+}
+
+// How decompress decodes far from the ends of its buffers, for tests to compare.
+const (
+	exact   = iota // as at the ends
+	fastest        // decodeFast
+)
+
+func decompress(dst, src []byte, limit int, rle bool, speed int) ([]byte, error) {
 	if limit < 0 {
 		return dst, ErrLimit
 	}
@@ -41,16 +51,16 @@ func Decompress(dst, src []byte, limit int, rle bool) ([]byte, error) {
 		if run >= len(src)-i { // an opcode must follow
 			return dst, ErrTruncated
 		}
-		// Here and below, 8 bytes at once cost much less than a short copy.
-		if run <= 8 && left >= 8 && len(src)-i >= 8 && cap(out)-len(out) >= 8 {
-			n := len(out)
-			binary.LittleEndian.PutUint64(out[n:n+8], binary.LittleEndian.Uint64(src[i:]))
-			out = out[:n+run]
-		} else {
-			out = append(out, src[i:i+run]...)
-		}
+		out = append(out, src[i:i+run]...)
 		left -= run
 		i += run
+		if room := min(left, cap(out)-len(out)); speed > exact && room >= fastOut && len(src)-i >= fastIn {
+			from := len(out)
+			var n int
+			n, i, run = decodeFast(out[:from+room], src, len(dst), from, i, run, rle)
+			out = out[:n]
+			left -= n - from
+		}
 
 		op := int(src[i])
 		i++
@@ -135,14 +145,7 @@ func Decompress(dst, src []byte, limit int, rle bool) ([]byte, error) {
 		if length > left {
 			return dst, ErrLimit
 		}
-		if length <= 8 && dist >= 8 && left >= 8 && cap(out)-len(out) >= 8 {
-			n := len(out)
-			b := out[n-dist : n+8]
-			binary.LittleEndian.PutUint64(b[dist:], binary.LittleEndian.Uint64(b))
-			out = out[:n+length]
-		} else {
-			out = appendMatch(out, dist, length)
-		}
+		out = appendMatch(out, dist, length)
 		left -= length
 	}
 }

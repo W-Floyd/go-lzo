@@ -5,7 +5,9 @@ package stream
 
 import (
 	"encoding/binary"
+	"math"
 	"math/bits"
+	"sync"
 )
 
 const (
@@ -32,41 +34,70 @@ type (
 // LZO1X-1 compressors are the same with other tables.
 func Compress[T table](dst, src []byte, blockSize int, rle bool) []byte {
 	w := Writer{Out: dst, Src: src}
+	pool := &pools[bits.Len(uint(len(*new(T))))-12]
+	s, _ := pool.Get().(*stamps[T])
+	if s == nil {
+		s = new(stamps[T])
+	}
 	for start := 0; len(src)-start > blockMargin; {
 		n := min(blockSize, len(src)-start)
 		if start-w.Done+n < minScan {
 			break
 		}
-		block[T](&w, start, start+n, rle)
+		s.block(&w, start, start+n, rle)
 		start += n
 	}
+	pool.Put(s)
 	return w.Finish()
 }
 
+// stamps is a table whose entries are offsets plus base, or if they are below
+// base, those of earlier blocks, which count as offset 0. So a large one seldom
+// needs clearing, which for small blocks would take long.
+type stamps[T table] struct {
+	table T
+	base  int
+}
+
+var pools [4]sync.Pool // by table size
+
 // block writes the matches of Src[start:stop], and the zero runs for LZO-RLE.
-func block[T table](w *Writer, start, stop int, rle bool) {
-	var table T
-	shift := 33 - bits.Len(uint(len(table)))
+func (s *stamps[T]) block(w *Writer, start, stop int, rle bool) {
+	if len(s.table) < 1<<13 || s.base+stop-start > math.MaxUint16 {
+		s.table = *new(T)
+		s.base = 0
+	}
+	base := s.base
+	s.base += stop - start
+	shift := 33 - bits.Len(uint(len(s.table)))
 	src := w.Src[:stop]
-	end := stop - blockMargin
+	end := len(src) - blockMargin
 	anchor := start
 	p := start + max(1, 5-(start-w.Done))
-	for p < end {
-		v := binary.LittleEndian.Uint32(src[p:])
+	for p >= 0 && p < end {
+		v := load32(src, p)
 		var length int
 		if rle && v == 0 {
 			length = countZeros(src[p : p+max(minMatch, min(maxZeros, end-p))])
 			w.Zeros(p, length)
 		} else {
-			entry := &table[v*0x1824429d>>shift]
-			q := start + int(*entry)
-			*entry = uint16(p - start)
-			if binary.LittleEndian.Uint32(src[q:]) != v {
-				p += 1 + (p-anchor)/32
+			entry := &s.table[v*0x1824429d>>shift]
+			offset := int(*entry) - base
+			if base > 0 { // which is not so for the largest blocks
+				offset &^= offset >> (bits.UintSize - 1)
+			}
+			q := start + offset
+			*entry = uint16(p - start + base)
+			if q >= end || load32(src, q) != v {
+				p += 1 + (p-anchor)>>5
 				continue
 			}
-			most := 12 + (max(end-p-12, 0)+7)/8*8
-			length = Common(src[q:q+most], src[p:p+most])
+			if x := load64(src, p+4) ^ load64(src, q+4); x != 0 {
+				length = 4 + bits.TrailingZeros64(x)>>3
+			} else {
+				most := 12 + (max(end-p-12, 0)+7)>>3<<3
+				length = 12 + Common(src[q+12:q+most], src[p+12:p+most])
+			}
 			dist := p - q
 			// lzorle/FORMAT.md, "What is lost": these could read as a zero run.
 			if rle && length > 260 && length <= 264 && dist >= 2*maxDistMid && dist&63 == 63 {

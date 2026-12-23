@@ -68,6 +68,7 @@ func parse(dst []byte, f *finder, set *settings) []byte {
 	w := writer{out: dst, src: f.src, start: len(dst)}
 	n := len(f.src)
 	p := 0
+	f.ranked = set.chain > 32 // else it does not pay
 	m := f.search(p, set.chain)
 	for p < n {
 		if !usable(m, w.run, w.written()) {
@@ -78,11 +79,10 @@ func parse(dst []byte, f *finder, set *settings) []byte {
 		}
 		held := m
 		if set.shorten {
-			held = m.shortened()
+			held = f.shortened(m)
 		}
 
 	hold:
-		searched := p
 		if held.length < set.lazy {
 			c1 := cost(held.length, held.dist, w.run)
 			chain := set.chain
@@ -94,12 +94,11 @@ func parse(dst []byte, f *finder, set *settings) []byte {
 					break
 				}
 				later := f.search(p+k, chain)
-				searched = p + k
 				if later.length < held.length || later.length == held.length && later.dist >= held.dist {
 					continue
 				}
 				if set.shorten {
-					later = later.shortened()
+					later = f.shortened(later)
 				}
 				c2 := cost(later.length, later.dist, w.run+k)
 				if c2 == 0 || later.length < held.length+neededGain(w.run, k, c1, c2) {
@@ -120,7 +119,6 @@ func parse(dst []byte, f *finder, set *settings) []byte {
 		w.literals(p)
 		w.match(held.length, held.dist)
 		p += held.length
-		f.skip(searched+1, p)
 		m = f.search(p, set.chain)
 	}
 	w.literals(n)

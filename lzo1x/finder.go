@@ -18,34 +18,30 @@ const (
 	unsearched = math.MaxUint16
 )
 
-// step is one of the successive best matches of a search.
-type step struct{ length, dist int }
+// match is a length and a distance, zero if there is none. The successive best
+// matches of a search are its steps.
+type match struct{ length, dist int }
 
-// match is the result of a search, zero if nothing was found, with the two
-// steps before it: shortening looks no further back.
-type match struct {
-	step
-	last, last2 step
-}
-
-func (m match) shortened() match {
-	short := m.last.length == m.length-1
+// shortened may swap m, the result of the latest search, for one of the two steps
+// before it. Shortening looks no further back.
+func (f *finder) shortened(m match) match {
+	short := f.last.length == m.length-1
 	switch {
 	case m.length < 4 || m.length > 34 || m.dist <= maxDistNr:
 	case m.length <= 9:
-		if short && m.last.dist <= maxDistNr {
-			return match{step: m.last}
+		if short && f.last.dist <= maxDistNr {
+			return f.last
 		}
 	case m.dist > maxDistMid:
 		if m.length == 10 {
-			for _, s := range [...]step{m.last, m.last2} {
+			for _, s := range [...]match{f.last, f.last2} {
 				if s.length == 8 && s.dist <= maxDistNr {
-					return match{step: s}
+					return s
 				}
 			}
 		}
-		if short && m.last.dist <= maxDistMid {
-			return match{step: m.last}
+		if short && f.last.dist <= maxDistMid {
+			return f.last
 		}
 	}
 	return m
@@ -58,8 +54,10 @@ func (m match) shortened() match {
 // The rings are indexed by position, so that small inputs touch only their
 // start.
 type finder struct {
-	src  []byte
-	base int
+	src    []byte
+	base   int
+	next   int  // the first position not entered
+	ranked bool // whether ranks is kept, for searches that leave their chain
 
 	heads [hashSize]uint16 // latest stamp by hash
 	pairs [1 << 16]uint16  // latest stamp by the first two bytes
@@ -70,6 +68,8 @@ type finder struct {
 	// Differences tell how many candidates lie between two positions.
 	ranks [ringSize]uint16
 	own   [ringSize]uint16
+
+	last, last2 match // the steps before the result of the latest search
 }
 
 const (
@@ -81,6 +81,7 @@ func newFinder() *finder { return &finder{base: 1} }
 
 func (f *finder) begin(src []byte) {
 	f.src = src
+	f.next = 0
 	if f.base+len(src) > lastStamp+1 {
 		clear(f.heads[:])
 		clear(f.pairs[:])
@@ -112,44 +113,56 @@ func (f *finder) lower() {
 	}
 }
 
-func hash3(b0, b1, b2 byte) uint32 {
-	h := uint32(b0)<<10 ^ uint32(b1)<<5 ^ uint32(b2)
+// hash3 hashes the low three bytes of w.
+func hash3(w uint32) uint32 {
+	h := w&255<<10 ^ w>>3&0x1fe0 ^ w>>16&255
 	return h * 40799 >> 5 & (hashSize - 1)
 }
 
-// enter adds position i, with at least 3 bytes left, and returns the distances
-// to the previous ones of the same hash and of the same two bytes, which are
-// out of reach if there is none.
-func (f *finder) enter(i int) (link, pair uint16) {
-	s := f.src[i : i+3 : i+3]
-	stamp := f.stamp(i)
-	h := &f.heads[hash3(s[0], s[1], s[2])]
-	two := &f.pairs[uint16(s[0])|uint16(s[1])<<8]
-	link, pair = stamp-*h, stamp-*two
-	*h, *two = stamp, stamp
-	// Without a link the rank read is of no use, but does no harm: no candidate
-	// is before this one.
-	f.ranks[uint16(i)] = f.ranks[uint16(i)-link] + 1
-	f.links[uint16(i)] = link
-	return link, pair
+// enter adds the positions up to i, which has at least 3 bytes left, and counts
+// them as skipped. It returns the distances from i to the previous positions of
+// the same hash and of the same two bytes, which are out of reach if there is
+// none, and the rank of i if ranked is set.
+func (f *finder) enter(i int) (link, pair, rank int) {
+	src := f.src
+	for p := f.next; p <= i; p++ {
+		w := first(src[p:])
+		stamp := f.stamp(p)
+		h, two := &f.heads[hash3(w)], &f.pairs[uint16(w)]
+		l := stamp - *h
+		link, pair = int(l), int(stamp-*two)
+		*h, *two = stamp, stamp
+		if f.ranked {
+			// Out of reach there may be an earlier input's rank, which would
+			// make a short chain look long.
+			r := (f.ranks[uint16(p)-l] + 1) &^ uint16((min(p, maxDist)-link)>>(bits.UintSize-1))
+			f.ranks[uint16(p)] = r
+			rank = int(r)
+		}
+		f.links[uint16(p)] = l
+		f.own[uint16(p)] = unsearched
+	}
+	f.next = i + 1
+	return link, pair, rank
 }
 
-// skip enters the positions from i up to end without searching them.
-func (f *finder) skip(i, end int) {
-	end = min(end, len(f.src)-2)
-	for ; i < end; i++ {
-		f.enter(i)
-		f.own[uint16(i)] = unsearched
+// first returns the first bytes of b, which has at least 3.
+func first(b []byte) uint32 {
+	if len(b) >= 4 {
+		return binary.LittleEndian.Uint32(b)
 	}
+	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16
 }
+
+func load32(b []byte, i int) uint32 { return binary.LittleEndian.Uint32(b[i:]) }
 
 const (
 	patience = 8  // candidates to try before looking for a shorter chain
 	probes   = 32 // chains to look at after each better match
 )
 
-// search enters position i and looks for a match there among at most chain
-// candidates.
+// search looks for a match at position i, which must be after those searched
+// before, among at most chain candidates.
 //
 // A match longer than the best so far, of length L, agrees with position i in
 // the 3 bytes at every offset up to L-2 as well. So any of those offsets'
@@ -163,28 +176,33 @@ func (f *finder) search(i, chain int) (m match) {
 	}
 	reach := min(i, maxDist)
 	if left == 2 {
+		f.enter(i - 1)
 		stamp := f.stamp(i) // first, as it may change the heads
 		if d := int(stamp - f.pairs[binary.LittleEndian.Uint16(src[i:])]); d <= reach {
-			m.step = step{2, d}
+			return match{2, d}
 		}
 		return m
 	}
-	link, pair := f.enter(i)
-	if int(pair) > reach {
+	d, pair, r := f.enter(i)
+	if pair > reach {
 		f.own[uint16(i)] = 1
 		return m
 	}
-	m.step = step{2, int(pair)}
+	m = match{2, pair}
+	var last, last2 match
 	most := min(left, maxMatch)
 
-	d, rank := int(link), f.ranks[uint16(i)]
-	off, size, probed := 0, min(int(rank), chain), 0
+	rank := uint16(r)
+	off, size, probed := 0, min(r, chain), 0
 	budget := chain
-	pause := max(budget-patience, 0) // the budget at which to look for another chain
+	pause := 0 // the budget at which to look for another chain
+	if f.ranked {
+		pause = max(budget-patience, 0)
+	}
 	// A candidate must agree in the 4 bytes up to the one that makes it longer
 	// than the best; at first those are only 3.
 	at, mask := 0, uint32(1<<24-1)
-	tail := uint32(src[i]) | uint32(src[i+1])<<8 | uint32(src[i+2])<<16
+	tail := first(src[i:])
 walk:
 	for {
 		for ; budget > pause; budget-- {
@@ -197,14 +215,14 @@ walk:
 					if off > 0 && int(rank-f.ranks[uint16(c)]) > chain {
 						break walk
 					}
-					m.last2, m.last = m.last, m.step
-					m.step = step{l, d}
+					last2, last = last, m
+					m = match{l, d}
 					if l == most || l > int(f.own[uint16(c)]) {
 						break walk
 					}
 					at, mask = l-3, math.MaxUint32
 					tail = binary.LittleEndian.Uint32(src[i+at:])
-					if pause == 0 {
+					if pause == 0 && f.ranked {
 						pause = budget - 1
 					}
 				}
@@ -219,8 +237,7 @@ walk:
 		was, head := off, 0
 		for end := min(m.length-2, d, probed+probes); probed < end; {
 			probed++
-			s := src[i+probed:][:3]
-			h := f.base + i - int(f.heads[hash3(s[0], s[1], s[2])])
+			h := f.base + i - int(f.heads[hash3(load32(src, i+probed-1)>>8)])
 			if h > reach {
 				break walk
 			}
@@ -236,6 +253,7 @@ walk:
 			}
 		}
 	}
+	f.last, f.last2 = last, last2
 	f.own[uint16(i)] = uint16(m.length)
 	return m
 }
