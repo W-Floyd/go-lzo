@@ -7,14 +7,17 @@ UBIFS images, say) can be stored expanded and rebuilt.
 
 ```go
 out := lzo1x.Compress(nil, block, 8) // level 8 is lzo1x_999_compress
+block, err := lzo1x.Decompress(nil, out, 4096) // at most 4096 bytes
 ```
 
-LZO itself is GPL. This was written from [a description of its
-behaviour](lzo1x/SPEC.md) without access to its source, and compared with the
-library as a black box.
+`Decompress` reads LZO1X from any compressor, but not LZO-RLE, the kernel's
+variant, which it refuses.
 
-Not here yet: LZO1X-1 (the fast compressor, which kernels use) and a
-decompressor.
+LZO itself is GPL. This was written without access to its source, from
+descriptions of [the compressor's behaviour](lzo1x/SPEC.md) and [the
+format](lzo1x/FORMAT.md), and compared with the library as a black box.
+
+Not here yet: LZO1X-1, the fast compressor, which kernels use.
 
 To compare with the library, set `LZO_ORACLE` to a program that takes a level,
 reads records of `[u32le n][n bytes]` on stdin and answers each with

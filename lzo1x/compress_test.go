@@ -139,6 +139,9 @@ func checkRoundTrip(t *testing.T, in input, level int) {
 	if err != nil || !bytes.Equal(back, in.data) {
 		t.Fatalf("%s: level %d does not round trip: %v", in.name, level, err)
 	}
+	if back, err = Decompress(prefix, out[len(prefix):], len(in.data)); err != nil || !bytes.Equal(back[len(prefix):], in.data) {
+		t.Fatalf("%s: level %d does not round trip with Decompress: %v", in.name, level, err)
+	}
 }
 
 // Results must not depend on what the finder did before.
@@ -165,7 +168,7 @@ func TestConcurrent(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for _, in := range all {
-				back, err := decompress(Compress(nil, in.data, 8))
+				back, err := Decompress(nil, Compress(nil, in.data, 8), len(in.data))
 				if err != nil || !bytes.Equal(back, in.data) {
 					t.Errorf("%s: does not round trip: %v", in.name, err)
 				}
@@ -355,7 +358,13 @@ func TestPairs(t *testing.T) {
 	t.Logf("%d pairs, %d wrong", len(all), wrong)
 }
 
-func BenchmarkCompress(b *testing.B) {
+type benchmarkSet struct {
+	name string
+	all  [][]byte
+	size int
+}
+
+func benchmarkSets(b *testing.B) (sets []benchmarkSet) {
 	var blocks, pairs [][]byte
 	for _, in := range generate([]int{4096}, 0, 16) {
 		blocks = append(blocks, in.data)
@@ -364,20 +373,23 @@ func BenchmarkCompress(b *testing.B) {
 		pairs = append(pairs, p.plain)
 	}
 	large := [][]byte{mixed(newRNG(1), 1<<20)}
-	for _, set := range []struct {
-		name string
-		all  [][]byte
-	}{{"4K", blocks}, {"1M", large}, {"pairs", pairs}} {
+	for _, set := range []benchmarkSet{{"4K", blocks, 0}, {"1M", large, 0}, {"pairs", pairs, 0}} {
 		if len(set.all) == 0 {
 			continue
 		}
-		size := 0
 		for _, src := range set.all {
-			size += len(src)
+			set.size += len(src)
 		}
+		sets = append(sets, set)
+	}
+	return sets
+}
+
+func BenchmarkCompress(b *testing.B) {
+	for _, set := range benchmarkSets(b) {
 		for _, level := range []int{1, 8, 9} {
 			b.Run(fmt.Sprintf("%s/%d", set.name, level), func(b *testing.B) {
-				b.SetBytes(int64(size))
+				b.SetBytes(int64(set.size))
 				b.ReportAllocs()
 				var dst []byte
 				for b.Loop() {
