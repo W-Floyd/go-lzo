@@ -41,8 +41,11 @@ LZO1X-1 in Linux [since 3.9](lzo1x/SPEC-LINUX.md) and
 ([LZO1X](lzo1x/FORMAT.md), [LZO-RLE](lzorle/FORMAT.md)), and compared with the
 originals as black boxes.
 
-Not here yet: the LZO library's own LZO1X-1 compressors, whose output is not the
-kernel's.
+`CompressLinux` is also the LZO library's LZO1X-1(15). Not here yet: its LZO1X-1,
+1(11) and 1(12), whose output differs.
+
+[compare](compare/README.md) measures `lzo1x` against other Go packages and
+liblzo2.
 
 To compare with the library, set `LZO_ORACLE` to a program that takes a level,
 reads records of `[u32le n][n bytes]` on stdin and answers each with

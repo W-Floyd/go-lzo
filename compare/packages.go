@@ -1,0 +1,100 @@
+// Copyright (c) 2026 William Floyd
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"bytes"
+
+	anchore "github.com/anchore/go-lzo"
+	buengese "github.com/buengese/go-lzo"
+	gocomp "github.com/go-compressions/lzo"
+	rasky "github.com/rasky/go-lzo"
+	xcomsave "github.com/scottvail/go-xcomsave/lzo"
+	woozymasta "github.com/woozymasta/lzo"
+
+	"github.com/W-Floyd/go-lzo/lzo1x"
+)
+
+// compressor.f may use dst, which has room for any output, or allocate as the
+// package's API demands.
+type compressor struct {
+	name string
+	f    func(dst, src []byte) []byte
+}
+
+// decompressor.f gets a dst of the output's size.
+type decompressor struct {
+	name string
+	f    func(dst, src []byte) ([]byte, error)
+}
+
+func ours(level int) func(dst, src []byte) []byte {
+	return func(dst, src []byte) []byte { return lzo1x.Compress(dst[:0], src, level) }
+}
+
+func raskyLevel(level int) func(dst, src []byte) []byte {
+	return func(_, src []byte) []byte { return rasky.Compress1X999Level(src, level) }
+}
+
+func woozymastaLevel(level int) func(dst, src []byte) []byte {
+	var e woozymasta.Encoder
+	return func(dst, src []byte) []byte {
+		out, err := e.CompressInto(src, dst, &woozymasta.CompressOptions{Level: level})
+		if err != nil {
+			panic(err)
+		}
+		return out
+	}
+}
+
+var compressors = []compressor{
+	{"ours 999/1", ours(1)},
+	{"ours 999/8", ours(8)},
+	{"ours Linux", func(dst, src []byte) []byte { return lzo1x.CompressLinux(dst[:0], src) }},
+	{"ours LinuxOld", func(dst, src []byte) []byte { return lzo1x.CompressLinuxOld(dst[:0], src) }},
+	{"rasky 1", func(_, src []byte) []byte { return rasky.Compress1X(src) }},
+	{"rasky 999/1", raskyLevel(1)},
+	{"rasky 999/8", raskyLevel(8)},
+	{"woozymasta 1", woozymastaLevel(1)},
+	{"woozymasta 8", woozymastaLevel(8)},
+	{"go-compressions", func(dst, src []byte) []byte { return gocomp.Compress(dst[:0], src) }},
+	{"buengese", func(dst, src []byte) []byte { return buengese.Compress(dst[:0], src) }},
+	{"xcomsave", func(_, src []byte) []byte { return xcomsave.Compress(src) }},
+	{"liblzo2 1", liblzo2(0)},
+	{"liblzo2 1(15)", liblzo2(15)},
+	{"liblzo2 999/1", liblzo2(-1)},
+	{"liblzo2 999/8", liblzo2(-8)},
+}
+
+var references = []compressor{
+	{"1", liblzo2(0)},
+	{"1(11)", liblzo2(11)},
+	{"1(12)", liblzo2(12)},
+	{"1(15)", liblzo2(15)},
+	{"999/1", liblzo2(-1)},
+	{"999/8", liblzo2(-8)},
+	{"999/9", liblzo2(-9)},
+}
+
+func filled(dst []byte, n int, err error) ([]byte, error) { return dst[:max(0, min(n, len(dst)))], err }
+
+var decompressors = []decompressor{
+	{"ours", func(dst, src []byte) ([]byte, error) { return lzo1x.Decompress(dst[:0], src, len(dst)) }},
+	{"go-compressions", func(dst, src []byte) ([]byte, error) {
+		n, err := gocomp.DecodeBlock(dst, src)
+		return filled(dst, n, err)
+	}},
+	{"buengese", buengese.Decompress},
+	{"woozymasta", func(dst, src []byte) ([]byte, error) { return woozymasta.DecompressInto(src, dst) }},
+	{"anchore", func(dst, src []byte) ([]byte, error) {
+		n, err := anchore.Decompress(src, dst)
+		return filled(dst, n, err)
+	}},
+	{"rasky", func(dst, src []byte) ([]byte, error) {
+		return rasky.Decompress1X(bytes.NewReader(src), len(src), len(dst))
+	}},
+	// Refuses a stream whose output is smaller than dst.
+	{"xcomsave", func(dst, src []byte) ([]byte, error) { return xcomsave.Decompress(src, len(dst)) }},
+	{"liblzo2", liblzo2Decompress},
+}
