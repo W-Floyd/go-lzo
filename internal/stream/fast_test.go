@@ -186,11 +186,11 @@ func FuzzFast(f *testing.F) {
 		var d []byte
 		if dict > 0 {
 			d = c.dict.put(int(dict), true)
-			out, err := decompressDict(nil, stream, d, int(limit), fastest, Format(format%4))
-			if f := streamtest.Format(format % 4); f != streamtest.LZORLE {
-				if want, _, end := f.ReferenceDict(stream, d, int(limit)); (end == streamtest.Good) != (err == nil || err == ErrTrailing) || !bytes.Equal(out, want) && err == nil {
-					t.Fatalf("format %d: %d bytes, error %v, differs from the reference\n%x", f, len(out), err, stream)
-				}
+		}
+		if f := streamtest.Format(format % 4); f != streamtest.LZORLE {
+			out, err := decompressAt(nil, stream, d, int(limit), fastest, Format(f))
+			if want, _, end := f.ReferenceDict(stream, d, int(limit)); (end == streamtest.Good) != (err == nil || err == ErrTrailing) || !bytes.Equal(out, want) && err == nil {
+				t.Fatalf("format %d: %d bytes, error %v, differs from the reference\n%x", f, len(out), err, stream)
 			}
 		}
 		c.compare(t, stream, d, int(spare>>4), int(limit), int(spare), Format(format%4))
