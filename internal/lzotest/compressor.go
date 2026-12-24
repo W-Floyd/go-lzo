@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ type Compressor struct {
 	Compress func(dst, src []byte) []byte
 	Block    int // size of the blocks it works in, where inputs should have edges, or 0
 	Oracle   string
+	Program  string   // its name in Oracle, if that is a directory
 	Args     []string // for the oracle
 
 	// CompressDict is instead of Compress, for inputs with a dictionary. The
@@ -35,7 +37,11 @@ func (c Compressor) run(dst []byte, in Input) []byte {
 }
 
 func (c Compressor) ask(t testing.TB, all []Input) [][]byte {
-	return oracle(t, all, c.CompressDict != nil, os.Getenv(c.Oracle), c.Args...)
+	program := os.Getenv(c.Oracle)
+	if c.Program != "" {
+		program = filepath.Join(program, c.Program)
+	}
+	return oracle(t, all, c.CompressDict != nil, program, c.Args...)
 }
 
 // GoldenInputs is for a compressor that works in blocks of a size.

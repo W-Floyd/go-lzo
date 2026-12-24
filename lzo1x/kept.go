@@ -16,7 +16,7 @@ import "github.com/W-Floyd/go-lzo/internal/stream"
 //
 // It holds for blocks of less than 2 GiB. It is not safe for concurrent use.
 type Encoder1Old struct {
-	s stream.Scanner[stream.Old14, [stream.LZO1X]byte]
+	s stream.Scanner[stream.Old14, stream.Old1X]
 }
 
 // Compress is CompressLinuxOld for the next block. The spare capacity of dst must
@@ -28,7 +28,7 @@ func (e *Encoder1Old) Reset() { *e = Encoder1Old{} }
 
 // Encoder1v15Old is Encoder1Old for LZO1X-1(15), which is lzop's level 1.
 type Encoder1v15Old struct {
-	s stream.Scanner[stream.Old15, [stream.LZO1X]byte]
+	s stream.Scanner[stream.Old15, stream.Old1X]
 }
 
 // Compress is Compress1v15Old for the next block. The spare capacity of dst must

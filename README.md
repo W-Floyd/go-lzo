@@ -17,7 +17,9 @@ block, err := lzo1x.Decompress(nil, out, 4096) // at most 4096 bytes
 The fast ones, LZO1X-1 and its variants, are those of LZO 2.07 and later, and of
 2.06 on x86-64. For releases 1.08 and 2.00 to 2.04 there are `CompressLinuxOld`, which
 is LZO1X-1, `Compress1v11Old`, `Compress1v12Old`, `Compress1v15Old`, and
-`lzo1y.Compress1Old`. [Release 2.05, and 2.06 elsewhere](lzo1x/SPEC-1.md#releases), can differ.
+`lzo1y.Compress1Old`. For 2.05, 2.06 on other machines and big-endian 2.07 the same
+functions are methods of `Build`, as in `lzo1x.Build206I386.Compress1(nil, block)`;
+[this table](lzo1x/SPEC-1.md#releases) has the machines.
 For lzop files made with those, whose blocks depend on the ones before, there are
 `Encoder1Old` (levels 2 to 6) and `Encoder1v15Old` (level 1).
 
@@ -111,6 +113,10 @@ before the `[u32le n][n bytes]` of each input.
 
 `LZO1X_OPTIMIZE_ORACLE` and `LZO1Y_OPTIMIZE_ORACLE` get `[u32le n][n bytes]` of a valid
 block and answer with `[u32le m][m bytes]`.
+
+`LZO_BUILDS_ORACLE` is a directory of such programs for `Build`: `enc-1-2.05-amd64`,
+and so on for `1-11`, `1-12`, `1-15` and `1y-1`, each with `2.05-amd64`, `2.05-i386`,
+`2.05-ppc`, `2.06-i386`, `2.06-ppc`, `2.06-generic` and `2.07-be`.
 
 `LZO_1_OLD_KEPT_ORACLE` and `LZO_1_15_OLD_KEPT_ORACLE` are for `Encoder1Old` and
 `Encoder1v15Old`: they have every input at one address and never clear the table.

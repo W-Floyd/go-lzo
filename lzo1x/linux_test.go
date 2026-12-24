@@ -181,16 +181,16 @@ func checkLinux(t *testing.T, in lzotest.Input) {
 func TestScannerStamps(t *testing.T) {
 	all := linuxInputs()
 	lzotest.Stamps(t, "1(11)Old", all, func(most int) func(dst, src []byte) []byte {
-		return stream.NewScanner[stream.Old11, [stream.LZO1X]byte](most).Compress
+		return stream.NewScanner[stream.Old11, stream.Old1X](most).Compress
 	})
 	lzotest.Stamps(t, "1(12)Old", all, func(most int) func(dst, src []byte) []byte {
-		return stream.NewScanner[stream.Old12, [stream.LZO1X]byte](most).Compress
+		return stream.NewScanner[stream.Old12, stream.Old1X](most).Compress
 	})
 	lzotest.Stamps(t, "LinuxOld", all, func(most int) func(dst, src []byte) []byte {
-		return stream.NewScanner[stream.Old14, [stream.LZO1X]byte](most).Compress
+		return stream.NewScanner[stream.Old14, stream.Old1X](most).Compress
 	})
 	lzotest.Stamps(t, "1(15)Old", all, func(most int) func(dst, src []byte) []byte {
-		return stream.NewScanner[stream.Old15, [stream.LZO1X]byte](most).Compress
+		return stream.NewScanner[stream.Old15, stream.Old1X](most).Compress
 	})
 }
 

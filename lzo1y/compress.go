@@ -52,4 +52,4 @@ func Compress1(dst, src []byte) []byte {
 // again without clearing it. This is the output with a cleared table.
 func Compress1Old(dst, src []byte) []byte { return old14.Compress(dst, src) }
 
-var old14 stream.OldPool[stream.Old14, [stream.LZO1Y]byte]
+var old14 stream.OldPool[stream.Old14, stream.Old1Y]

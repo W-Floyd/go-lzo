@@ -82,7 +82,7 @@ func oldInputs() []lzotest.Input {
 
 func TestScannerStamps(t *testing.T) {
 	lzotest.Stamps(t, "LZO1Y-1Old", oldInputs(), func(most int) func(dst, src []byte) []byte {
-		return stream.NewScanner[stream.Old14, [stream.LZO1Y]byte](most).Compress
+		return stream.NewScanner[stream.Old14, stream.Old1Y](most).Compress
 	})
 }
 

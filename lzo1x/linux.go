@@ -34,8 +34,8 @@ func CompressLinuxOld(dst, src []byte) []byte {
 }
 
 var (
-	old11 stream.OldPool[stream.Old11, [stream.LZO1X]byte]
-	old12 stream.OldPool[stream.Old12, [stream.LZO1X]byte]
-	old14 stream.OldPool[stream.Old14, [stream.LZO1X]byte]
-	old15 stream.OldPool[stream.Old15, [stream.LZO1X]byte]
+	old11 stream.OldPool[stream.Old11, stream.Old1X]
+	old12 stream.OldPool[stream.Old12, stream.Old1X]
+	old14 stream.OldPool[stream.Old14, stream.Old1X]
+	old15 stream.OldPool[stream.Old15, stream.Old1X]
 )
