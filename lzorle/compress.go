@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package lzorle compresses to LZO-RLE, the Linux kernel's variant of LZO1X,
-// reproducing byte for byte the output of Linux 5.8 and later, and decompresses
-// that format from any compressor. SPEC.md describes the one, FORMAT.md the
-// other.
+// reproducing byte for byte the output of Linux 5.8 to 7.4, and of the stable
+// releases from 5.4.47, 5.6.19 and 5.7.3, and decompresses that format from any
+// compressor. SPEC.md describes the one, FORMAT.md the other.
 package lzorle
 
 import "github.com/W-Floyd/go-lzo/internal/stream"

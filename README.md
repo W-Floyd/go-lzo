@@ -28,7 +28,7 @@ It also has the kernel's own compressor, LZO1X-1 or plain "lzo", which was
 replaced once. Vendors copied the newer one into older kernels, so try both.
 
 ```go
-out := lzo1x.CompressLinux(nil, block)    // Linux 3.9 to 7.4, also 3.2.61 and 3.4.95 on
+out := lzo1x.CompressLinux(nil, block)    // Linux 3.9 to 7.4, also 2.6.32.64, 3.2.61 and 3.4.95 on
 out := lzo1x.CompressLinuxOld(nil, block) // Linux 2.6.23 to 3.8
 ```
 
@@ -78,7 +78,7 @@ out, err := lzo1x.Optimize(nil, lzo1x.Compress(nil, block, 9), len(block))
 
 Missing are the library's older formats: LZO1, LZO1A, LZO1B, LZO1C, LZO1F and LZO2A.
 
-LZO and the kernel are GPL. This was written without access to their source,
+LZO and the kernel are GPL. The code here was written without access to their source,
 from descriptions of the compressors' behaviour ([LZO1X-999](lzo1x/SPEC.md),
 [LZO1X-1](lzo1x/SPEC-1.md), LZO1X-1 in Linux [since 3.9](lzo1x/SPEC-LINUX.md) and
 [before](lzo1x/SPEC-LINUX-OLD.md), [LZO-RLE](lzorle/SPEC.md),
@@ -86,7 +86,8 @@ from descriptions of the compressors' behaviour ([LZO1X-999](lzo1x/SPEC.md),
 [preset dictionaries](lzo1x/SPEC-DICT.md), [`Optimize`](lzo1x/SPEC-OPTIMIZE.md))
 and the formats ([LZO1X](lzo1x/FORMAT.md), [LZO-RLE](lzorle/FORMAT.md),
 [LZO1Y](lzo1y/FORMAT.md), [LZO1Z](lzo1z/FORMAT.md)), and compared with the originals
-as black boxes.
+as black boxes. The descriptions were a separate step before it: they come from reading
+the originals and from experiment, and hold none of their text or code.
 
 [compare](compare/README.md) measures `lzo1x` against other Go packages and
 liblzo2, and the other packages too.
@@ -123,3 +124,11 @@ and so on for `1-11`, `1-12`, `1-15` and `1y-1`, each with `2.05-amd64`, `2.05-i
 `Encoder1v15Old`, `LZO_1_GENERIC_KEPT_ORACLE` and `LZO_1_15_GENERIC_KEPT_ORACLE` for
 `Encoder1Generic` and `Encoder1v15Generic`: they have every input at one address and
 never clear the table.
+
+`LZO_SEED` and `LZO_SEEDS`, or `LZORLE_SEED` and `LZORLE_SEEDS` for `./lzorle`, are the
+seed and the amount of work of the comparisons above, by default 1000 and 1.
+
+Two more need no such program. `LZO_PAIRS` is a glob of files of
+`[u32le n][n bytes][u32le m][m bytes]`, blocks and what LZO1X-999 made of them at level 8,
+for `./lzo1x`. `LZO_ROUNDS` is the number of random streams that `TestFast` in
+`./internal/stream` decodes.

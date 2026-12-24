@@ -24,7 +24,7 @@ w is the four bytes at the probe as in SPEC-LINUX.md, first byte lowest.
 | LZO1X-1(15) | 8192 | ((w * 0x1824429d) mod 2^32) >> 19 |
 
 These are the only differences. The last row is SPEC-LINUX.md's own, so LZO1X-1(15) gives the bytes of
-Linux 3.9 and later. Its table is smaller than LZO1X-1's, in spite of the name.
+Linux 3.9 to 7.4. Its table is smaller than LZO1X-1's, in spite of the name.
 
 Everything else in "Outline", "Scanning a block", "Match" and "Encoding" of SPEC-LINUX.md holds for
 all four, unchanged: blocks of 49152, a margin of 20, the test for 32, the first probe at

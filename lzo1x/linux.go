@@ -7,9 +7,9 @@ import "github.com/W-Floyd/go-lzo/internal/stream"
 
 const blockSize = 49152
 
-// CompressLinux is Compress with the output of LZO1X-1 ("lzo") in Linux 3.9 and
-// later. The spare capacity of dst must not overlap src. It is safe for
-// concurrent use.
+// CompressLinux is Compress with the output of LZO1X-1 ("lzo") in Linux 3.9 to
+// 7.4, and in the stable releases from 2.6.32.64, 3.2.61 and 3.4.95. The spare
+// capacity of dst must not overlap src. It is safe for concurrent use.
 //
 // The version number of a vendor's kernel does not settle which of
 // CompressLinux and CompressLinuxOld applies, so try both.
