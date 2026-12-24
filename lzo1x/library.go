@@ -32,3 +32,13 @@ func Compress1v12(dst, src []byte) []byte {
 //
 // This is the output of release 2.07 and later, and of 2.06 on x86-64.
 func Compress1v15(dst, src []byte) []byte { return CompressLinux(dst, src) }
+
+// Compress1v15Old is Compress1v15 with the output of releases 1.08 and 2.00 to
+// 2.04. For LZO1X-1 of the same releases there is CompressLinuxOld.
+//
+// A caller's later blocks can differ, because these releases use their table
+// again without clearing it. This is the output with a cleared table; for lzop's
+// blocks there is Encoder1v15Old.
+func Compress1v15Old(dst, src []byte) []byte {
+	return scan[stamps15](dst, src, &scanners15)
+}

@@ -13,8 +13,9 @@ liblzo2-dev`), and takes about a minute and a half:
 cd compare && go run . [file...]
 ```
 
-`LZO_LINUX_ORACLE` and `LZO_LINUX_OLD_ORACLE`, as in [the tests](../README.md),
-add the kernel's compressors to the references.
+`LZO_LINUX_ORACLE`, `LZO_LINUX_OLD_ORACLE` and `LZO_1_15_OLD_ORACLE`, as in
+[the tests](../README.md), add the kernel's compressors and LZO1X-1(15) up to 2.04
+to the references.
 
 `go-lzo` is MIT, but liblzo2, `rasky/go-lzo` and `scottvail/go-xcomsave` are GPL,
 so do not distribute the program this builds under MIT.

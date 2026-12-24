@@ -122,6 +122,25 @@ kinds, compressed in random order from a fixed number of addresses:
 | 256 | 0.1% |
 | 1024 | 0.03% |
 
+### Every input at the same address
+
+Here the output is again a function of the inputs alone: of this one and all before it since the
+table was clear. An entry is a position within an input, and one that an earlier input left is a candidate at that
+position in the current one, if it is before p.
+
+- Position 0 needs no care: no input enters 0..3, so q is at least 4.
+- An entry at p itself is not rare, as when an input comes twice. It is empty, not a match at distance 0.
+- With n = 14..17 the probe at 4 matters, though it cannot match: it leaves an entry for later inputs. Shorter
+  inputs leave the table as it is.
+- An entry beyond the end of one or more shorter inputs stays, and counts again in a longer one.
+
+lzop built with LZO 1.08 or 2.00 to 2.04 is such a case. It reads every block of a file into one buffer and
+never clears the table, so each block depends on those before it. Its levels 2 to 6 are LZO1X-1, level 1 is
+[LZO1X-1(15)](SPEC-1.md#old). In six files of 12 blocks a cleared table gave only the first block, once the
+first two; a kept one gave all. Tested with lzop 1.04 and LZO 2.04.
+
+### Only the block
+
 An encoder that gets only the block can offer only the cleared-table output. Whoever compares it with a stored block must
 expect some to differ.
 

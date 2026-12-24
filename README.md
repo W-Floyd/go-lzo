@@ -15,8 +15,10 @@ block, err := lzo1x.Decompress(nil, out, 4096) // at most 4096 bytes
 ```
 
 The fast ones, LZO1X-1 and its variants, are those of LZO 2.07 and later, and of
-2.06 on x86-64. For LZO1X-1 up to 2.04 there is `CompressLinuxOld`;
-[other releases](lzo1x/SPEC-1.md#releases) can differ.
+2.06 on x86-64. For releases up to 2.04 there are `CompressLinuxOld`, which is
+LZO1X-1, and `Compress1v15Old`; [other releases](lzo1x/SPEC-1.md#releases) can differ.
+For lzop files made with those, whose blocks depend on the ones before, there are
+`Encoder1Old` (levels 2 to 6) and `Encoder1v15Old` (level 1).
 
 It also has the kernel's own compressor, LZO1X-1 or plain "lzo", which was
 replaced once. Vendors copied the newer one into older kernels, so try both.
@@ -95,7 +97,8 @@ LZO_ORACLE=/path/to/oracle go test ./lzo1x -run Oracle -v
 
 `LZO_1_ORACLE`, `LZO_1_11_ORACLE`, `LZO_1_12_ORACLE` and `LZO_1_15_ORACLE` are the
 same for LZO1X-1 and its variants, `LZO_LINUX_ORACLE` and `LZO_LINUX_OLD_ORACLE`
-for the kernel's two compressors, and `LZORLE_ORACLE` for `./lzorle`, all without
+for the kernel's two compressors, `LZO_1_15_OLD_ORACLE` for `Compress1v15Old`,
+and `LZORLE_ORACLE` for `./lzorle`, all without
 the level. `LZO1Y_ORACLE` and `LZO1Z_ORACLE` take the level, `LZO1Y_1_ORACLE` does
 not. `LZO1Y_DECODER` and `LZO1Z_DECODER` are decompressors, which read records of
 `[u32le limit][u32le n][n bytes]` and answer with `[i32le error][u32le m][m bytes]`.
@@ -106,3 +109,6 @@ before the `[u32le n][n bytes]` of each input.
 
 `LZO1X_OPTIMIZE_ORACLE` and `LZO1Y_OPTIMIZE_ORACLE` get `[u32le n][n bytes]` of a valid
 block and answer with `[u32le m][m bytes]`.
+
+`LZO_1_OLD_KEPT_ORACLE` and `LZO_1_15_OLD_KEPT_ORACLE` are for `Encoder1Old` and
+`Encoder1v15Old`: they have every input at one address and never clear the table.

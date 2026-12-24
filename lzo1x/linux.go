@@ -38,34 +38,51 @@ func CompressLinux(dst, src []byte) []byte {
 // table again without clearing it. This is the output with a cleared table.
 //
 // It is also the output of LZO1X-1 in the LZO library up to 2.04, which does
-// the same.
+// the same; for lzop's blocks there is Encoder1Old.
 func CompressLinuxOld(dst, src []byte) []byte {
-	s := scanners.Get().(*scanner)
+	return scan[stamps14](dst, src, &scanners14)
+}
+
+func scan[T stamps](dst, src []byte, pool *sync.Pool) []byte {
+	s, _ := pool.Get().(*scanner[T])
+	if s == nil {
+		s = newScanner[T](math.MaxInt32)
+	}
 	dst = s.compress(dst, src)
-	scanners.Put(s)
+	pool.Put(s)
 	return dst
 }
 
-var scanners = sync.Pool{New: func() any { return newScanner(math.MaxInt32) }}
+var scanners14, scanners15 sync.Pool
 
-// scanner holds the table of CompressLinuxOld. Its entries are stamps, position
-// less origin, and the stamps of each input follow those of the one before, so
-// that what earlier inputs left behind shows as a distance to before the start
-// and need not be cleared.
-type scanner struct {
-	table [1 << 14]int32
+// stamps is a type parameter so that the size is a constant to the compiler.
+type stamps interface{ stamps14 | stamps15 }
+
+type (
+	stamps14 = [1 << 14]int32
+	stamps15 = [1 << 15]int32
+)
+
+// scanner holds the table of CompressLinuxOld and the like. Its entries are
+// stamps, position less origin, and the stamps of each input follow those of the
+// one before, so that what earlier inputs left behind shows as a distance to
+// before the start and need not be cleared.
+type scanner[T stamps] struct {
+	table T
 	next  int // the first stamp not used yet
 	most  int // the largest stamp
 }
 
-func newScanner(most int) *scanner { return &scanner{next: 1, most: most} }
+func newScanner[T stamps](most int) *scanner[T] { return &scanner[T]{next: 1, most: most} }
 
-func (s *scanner) compress(dst, src []byte) []byte {
+func (s *scanner[T]) compress(dst, src []byte) []byte {
 	w := stream.Writer{Out: dst, Src: src}
 	if len(src) > s.most-s.next {
-		clear(s.table[:])
+		s.table = *new(T)
 		s.next = 1
 	}
+	// Not in the loop: the race detector takes it to read the whole table.
+	size := uint32(len(s.table))
 	origin := -s.next
 	end := len(src) - 13
 	for p := 4; p < end; {
@@ -75,14 +92,15 @@ func (s *scanner) compress(dst, src []byte) []byte {
 		}
 		stamp := p - origin
 		v := binary.LittleEndian.Uint32(src[p:])
-		h := 33 * (v&255 ^ v>>8&255<<5 ^ v>>16&255<<10 ^ v>>24<<16) >> 5 & 16383
+		h := 33 * (v&255 ^ v>>8&255<<5 ^ v>>16&255<<10 ^ v>>24<<16) >> 5 & (size - 1)
 		dist, diff := candidate(src, p, stamp-int(s.table[h]), v)
 		if poor(dist, diff) {
-			h = h&2047 ^ 8223
+			h = h&2047 ^ (size/2 + 31)
 			dist, diff = candidate(src, p, stamp-int(s.table[h]), v)
 		}
 		s.table[h] = int32(stamp)
-		if diff<<8 != 0 || poor(dist, diff) {
+		// With compressNext an earlier input can have left p itself.
+		if diff<<8 != 0 || dist == 0 || poor(dist, diff) {
 			p++
 			continue
 		}
@@ -95,9 +113,9 @@ func (s *scanner) compress(dst, src []byte) []byte {
 }
 
 // candidate returns a distance and the bits in which the four bytes there differ
-// from v, those at p. If it is out of reach, all do.
+// from v, those at p. If it is out of reach or after p, all do.
 func candidate(src []byte, p, dist int, v uint32) (int, uint32) {
-	if dist > min(p, maxDist) {
+	if uint(dist) > uint(min(p, maxDist)) {
 		return 0, math.MaxUint32
 	}
 	return dist, binary.LittleEndian.Uint32(src[p-dist:]) ^ v
@@ -108,9 +126,9 @@ func poor(dist int, diff uint32) bool { return dist > maxDistNr && diff>>24 != 0
 
 // lower moves the origin of the stamps up to a position, dropping the entries
 // from before it, and returns that position.
-func (s *scanner) lower(origin, to int) int {
-	for i, stamp := range s.table {
-		s.table[i] = int32(max(int(stamp)-(to-origin), 0))
+func (s *scanner[T]) lower(origin, to int) int {
+	for i := range len(s.table) {
+		s.table[i] = int32(max(int(s.table[i])-(to-origin), 0))
 	}
 	return to
 }
