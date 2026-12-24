@@ -85,7 +85,7 @@ func decompress(in []byte) (out []byte, err error) {
 				return out, nil
 			}
 		}
-		if dist > len(out) || dist > maxDist || length > 2048 {
+		if dist > len(out) || dist > 49151 || length > 2048 {
 			return nil, fmt.Errorf("match %d at distance %d after %d bytes", length, dist, len(out))
 		}
 		for range length {

@@ -61,6 +61,8 @@ var compressors = []compressor{
 	{"ours 1(15)", func(dst, src []byte) []byte { return lzo1x.Compress1v15(dst[:0], src) }},
 	{"ours Linux", func(dst, src []byte) []byte { return lzo1x.CompressLinux(dst[:0], src) }},
 	{"ours LinuxOld", func(dst, src []byte) []byte { return lzo1x.CompressLinuxOld(dst[:0], src) }},
+	{"ours 1(11)Old", func(dst, src []byte) []byte { return lzo1x.Compress1v11Old(dst[:0], src) }},
+	{"ours 1(12)Old", func(dst, src []byte) []byte { return lzo1x.Compress1v12Old(dst[:0], src) }},
 	{"ours 1(15)Old", func(dst, src []byte) []byte { return lzo1x.Compress1v15Old(dst[:0], src) }},
 	{"rasky 1", func(_, src []byte) []byte { return rasky.Compress1X(src) }},
 	{"rasky 999/1", raskyLevel(1)},

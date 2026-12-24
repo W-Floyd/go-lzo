@@ -45,3 +45,11 @@ func CompressDict(dst, src, dict []byte, level int) []byte {
 func Compress1(dst, src []byte) []byte {
 	return stream.Compress[stream.Table14](dst, src, blockSize, stream.LZO1Y)
 }
+
+// Compress1Old is Compress1 with the output of releases 1.08 and 2.00 to 2.04.
+//
+// A caller's later blocks can differ, because these releases use their table
+// again without clearing it. This is the output with a cleared table.
+func Compress1Old(dst, src []byte) []byte { return old14.Compress(dst, src) }
+
+var old14 stream.OldPool[stream.Old14, [stream.LZO1Y]byte]

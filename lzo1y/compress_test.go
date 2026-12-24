@@ -9,16 +9,20 @@ import (
 	"testing"
 
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
+	"github.com/W-Floyd/go-lzo/internal/stream"
 	"github.com/W-Floyd/go-lzo/internal/streamtest"
 	"github.com/W-Floyd/go-lzo/lzo1x"
 )
 
-var update = flag.Bool("update", false, "rewrite the golden files with what the programs named by LZO1Y_ORACLE and LZO1Y_1_ORACLE say")
+var update = flag.Bool("update", false, "rewrite the golden files with what the programs named by LZO1Y_ORACLE, LZO1Y_1_ORACLE and LZO1Y_1_OLD_ORACLE say")
 
 func levels() []lzotest.Compressor { return lzotest.Levels(Compress, "LZO1Y_ORACLE") }
 
 func compressors() []lzotest.Compressor {
-	return []lzotest.Compressor{{Name: "LZO1Y-1", Compress: Compress1, Block: blockSize, Oracle: "LZO1Y_1_ORACLE"}}
+	return []lzotest.Compressor{
+		{Name: "LZO1Y-1", Compress: Compress1, Block: blockSize, Oracle: "LZO1Y_1_ORACLE"},
+		{Name: "LZO1Y-1Old", Compress: Compress1Old, Block: blockSize, Oracle: "LZO1Y_1_OLD_ORACLE"},
+	}
 }
 
 func oneOfEach() []lzotest.Compressor { return append(compressors(), levels()[7]) }
@@ -40,6 +44,12 @@ func TestWritten(t *testing.T) {
 		{Name: "31 bytes", In: "30 61*31 | 11 00 00", Out: "a*31"},
 		{Name: "32 equal bytes", In: "02 61*5 | d0 01 | 0c 61*15 | 11 00 00", Out: "a*32"},
 	}...))
+	lzotest.Written(t, compressors()[1], Decompress, append(both, []lzotest.Example{
+		{Name: "24 bytes", In: "29 61*24 | 11 00 00", Out: "a*24"},
+		{Name: "25 equal bytes", In: "02 61*5 | 32 00 00 | 11 00 00", Out: "a*25"},
+		{Name: "near, length 14", In: "02 61*5 | f0 00 | 08 62 63 64 65 66 67 68 69 6a 6b 6c | 11 00 00", Out: "a*19 bcdefghijkl"},
+		{Name: "near, length 3", In: "06 61 62 63 64 65 66 67 68 7a | 40 01 | 0e 78 71 72 73 74 75 76 77 79 7a 30 31 32 33 34 35 36 | 11 00 00", Out: "abcdefghz efg xqrstuvwyz0123456"},
+	}...))
 }
 
 // Each line of the golden file is an input's name and the start of the SHA-256
@@ -52,16 +62,40 @@ func TestGolden(t *testing.T) {
 // The same for LZO1Y-1.
 func TestGolden1(t *testing.T) {
 	all := append(lzotest.GoldenInputs(blockSize), lzotest.GenerateClasses([]int{4096, 60000}, 0, 4)...)
-	lzotest.Golden(t, compressors(), all, "testdata/library.txt", *update)
+	lzotest.Golden(t, compressors()[:1], all, "testdata/library.txt", *update)
+	lzotest.Golden(t, compressors()[1:], oldInputs(), "testdata/library-old.txt", *update)
+}
+
+func oldInputs() []lzotest.Input {
+	all := append(lzotest.GoldenInputs(blockSize), lzotest.GenerateClasses([]int{4096, 60000}, 0, 4)...)
+	all = append(all, lzotest.GenerateTrigrams([]int{100, 4096, 30000, 100000}, 0, 8)...)
+	all = append(all, lzotest.ZeroGrid([]int{2, 7}, lzotest.UpTo(20), []int{0, 1, 2, 3, 12, 13, 14, 18, 19, 20})...)
+	for _, length := range []int{3, 4, 14, 15, 33, 34} {
+		for _, dist := range []int{1023, 1024, 1025, 2048, 2049, 49150, 49151, 49152} {
+			for _, rest := range []int{0, 1, 15, 16, 17, 20} {
+				all = append(all, lzotest.Again(30, length, dist, rest))
+			}
+		}
+	}
+	return all
+}
+
+func TestScannerStamps(t *testing.T) {
+	lzotest.Stamps(t, "LZO1Y-1Old", oldInputs(), func(most int) func(dst, src []byte) []byte {
+		return stream.NewScanner[stream.Old14, [stream.LZO1Y]byte](most).Compress
+	})
 }
 
 func TestRoundTrip(t *testing.T) {
 	for _, c := range levels() {
 		lzotest.RoundTrips(t, c, 22, reference, Decompress)
 	}
-	lzotest.RoundTrips(t, compressors()[0], 23, reference, Decompress)
-	for _, in := range lzotest.GoldenInputs(blockSize) {
-		lzotest.RoundTrip(t, compressors()[0], 23, in, reference, Decompress)
+	for i, per := range []int{23, 22} {
+		c := compressors()[i]
+		lzotest.RoundTrips(t, c, per, reference, Decompress)
+		for _, in := range oldInputs() {
+			lzotest.RoundTrip(t, c, per, in, reference, Decompress)
+		}
 	}
 }
 
@@ -106,6 +140,7 @@ func FuzzRoundTrip(f *testing.F) {
 		in := lzotest.Input{Name: "fuzz", Data: data}
 		lzotest.RoundTrip(t, levels()[uint(level)%9], 22, in, reference, Decompress)
 		lzotest.RoundTrip(t, compressors()[0], 23, in, reference, Decompress)
+		lzotest.RoundTrip(t, compressors()[1], 22, in, reference, Decompress)
 	})
 }
 

@@ -134,6 +134,19 @@ func GenerateTrigrams(sizes []int, seed, seeds int) (all []Input) {
 	return all
 }
 
+// Expanding repeats four strings of 3 bytes after runs of 19, which grows by a
+// byte in 22 if each is found, and not already a byte before with what precedes,
+// which is new up to 22440 bytes.
+func Expanding(n int) Input {
+	r := NewRNG(n)
+	var b []byte
+	for i := 0; len(b) < n; i++ {
+		b = append(b, 0, byte(i%4), 0, byte(1+i%255))
+		b = append(NonZero(r, b, 17), byte(1+i%255))
+	}
+	return Input{Name: fmt.Sprintf("expanding-%d", n), Data: b[:n]}
+}
+
 // collisions has strings of 4 bytes met again after another one that has the
 // same entry only in tables of up to a certain size.
 func collisions(r *RNG, n int) (b []byte) {

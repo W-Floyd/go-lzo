@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/W-Floyd/go-lzo/internal/stream"
@@ -196,6 +197,23 @@ func RandomOptimize(t *testing.T, optimize, decompress decompress, format stream
 		b := format.Rewritable(r.IntN, 1+r.IntN(30))
 		CheckOptimize(t, optimize, decompress, format, b, 1<<20)
 		CheckOptimize(t, optimize, decompress, format, streamtest.Damage(r, b), 1<<20)
+	}
+}
+
+// OptimizeOutputs does so on what the compressors make of strings of 3 bytes.
+// Those before LZO 2.05 write matches of 3, some of which N1 changes.
+func OptimizeOutputs(t *testing.T, optimize, decompress decompress, format streamtest.Format, compressors []Compressor) {
+	for _, c := range compressors {
+		changed := false
+		for _, in := range GenerateTrigrams([]int{100, 4096, 30000}, 0, 8) {
+			b := c.Compress(nil, in.Data)
+			CheckOptimize(t, optimize, decompress, format, b, len(in.Data))
+			out, _ := optimize(nil, b, len(in.Data))
+			changed = changed || !bytes.Equal(out, b)
+		}
+		if old := strings.HasSuffix(c.Name, "Old"); old != changed {
+			t.Errorf("%s: changed: %v", c.Name, changed)
+		}
 	}
 }
 

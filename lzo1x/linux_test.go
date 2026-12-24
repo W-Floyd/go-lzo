@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
+	"github.com/W-Floyd/go-lzo/internal/stream"
 )
 
 func linux() []lzotest.Compressor {
@@ -31,6 +32,8 @@ func library() []lzotest.Compressor {
 func libraryOld() []lzotest.Compressor {
 	return []lzotest.Compressor{
 		{Name: "1(15)Old", Compress: Compress1v15Old, Block: blockSize, Oracle: "LZO_1_15_OLD_ORACLE"},
+		{Name: "1(11)Old", Compress: Compress1v11Old, Block: blockSize, Oracle: "LZO_1_11_OLD_ORACLE"},
+		{Name: "1(12)Old", Compress: Compress1v12Old, Block: blockSize, Oracle: "LZO_1_12_OLD_ORACLE"},
 	}
 }
 
@@ -38,7 +41,8 @@ func fast() []lzotest.Compressor { return slices.Concat(linux(), library(), libr
 
 const (
 	current = "Linux 1 1(11) 1(12) 1(15)"
-	old     = "LinuxOld 1(15)Old"
+	old     = "LinuxOld 1(15)Old " + small
+	small   = "1(11)Old 1(12)Old" // these hash three bytes, not four
 )
 
 // linuxWritten are streams as the kernel's and the library's fast compressors
@@ -60,12 +64,17 @@ var linuxWritten = []struct {
 		Name: "length 3, where the fourth byte differs by 8",
 		In:   "06 61 62 63 64 65 66 67 68 78 | 50 00 | 08 70 71 72 73 74 75 76 77 79 7a 30 | 11 00 00",
 		Out:  "abcdefghx efg pqrstuvwyz0",
-	}, "LinuxOld"},
+	}, "LinuxOld " + small},
 	{lzotest.Example{
 		Name: "length 3, where the fourth byte differs by 16",
 		In:   "06 61 62 63 64 65 66 67 68 7a | 50 00 | 08 78 71 72 73 74 75 76 77 79 7a 30 | 11 00 00",
 		Out:  "abcdefghz efg xqrstuvwyz0",
 	}, old},
+	{lzotest.Example{
+		Name: "length 3, where the fourth byte differs by 1",
+		In:   "06 61 62 63 64 65 66 67 68 7a | 50 00 | 08 69 71 72 73 74 75 76 77 79 7a 30 | 11 00 00",
+		Out:  "abcdefghz efg iqrstuvwyz0",
+	}, small},
 }
 
 func TestLinuxWritten(t *testing.T) {
@@ -121,15 +130,29 @@ func libraryInputs() []lzotest.Input {
 	return append(linuxInputs(), lzotest.GenerateCollisions([]int{40, 100, 300, 4096, 50000}, 0, 8)...)
 }
 
-// The same for LZO1X-1, 1(11), 1(12) and 1(15) of LZO 2.10, and 1(15) of 2.04.
+func smallInputs() []lzotest.Input { return append(libraryInputs(), lzotest.Expanding(22000)) }
+
+// The same for LZO1X-1, 1(11), 1(12) and 1(15) of LZO 2.10, 1(15) of 2.04, and
+// 1(11) and 1(12) of that.
 func TestLibraryGolden(t *testing.T) {
 	lzotest.Golden(t, library(), libraryInputs(), "testdata/library.txt", *update)
-	lzotest.Golden(t, libraryOld(), libraryInputs(), "testdata/library-old.txt", *update)
+	lzotest.Golden(t, libraryOld()[:1], libraryInputs(), "testdata/library-old.txt", *update)
+	lzotest.Golden(t, libraryOld()[1:], smallInputs(), "testdata/library-old-small.txt", *update)
 }
 
 func TestLinuxRoundTrip(t *testing.T) {
-	for _, in := range libraryInputs() {
+	for _, in := range smallInputs() {
 		checkLinux(t, in)
+	}
+}
+
+// These two come close to the bound that checkLinux has.
+func TestExpansion(t *testing.T) {
+	for i, want := range []int{22936, 22971} {
+		c := libraryOld()[1+i]
+		if got := len(c.Compress(nil, lzotest.Expanding(22000).Data)); got != want {
+			t.Errorf("%s: 22000 bytes become %d, want %d", c.Name, got, want)
+		}
 	}
 }
 
@@ -155,22 +178,20 @@ func checkLinux(t *testing.T, in lzotest.Input) {
 	}
 }
 
-// With so few stamps they are lowered within inputs, and the table is cleared
-// between them.
 func TestScannerStamps(t *testing.T) {
-	t.Run("LinuxOld", testScannerStamps[stamps14])
-	t.Run("1(15)Old", testScannerStamps[stamps15])
-}
-
-func testScannerStamps[T stamps](t *testing.T) {
-	for _, most := range []int{50000, 70000} {
-		s := newScanner[T](most)
-		for _, in := range linuxInputs() {
-			if !bytes.Equal(s.compress(nil, in.Data), newScanner[T](1<<30).compress(nil, in.Data)) {
-				t.Errorf("%s: differs with stamps up to %d", in.Name, most)
-			}
-		}
-	}
+	all := linuxInputs()
+	lzotest.Stamps(t, "1(11)Old", all, func(most int) func(dst, src []byte) []byte {
+		return stream.NewScanner[stream.Old11, [stream.LZO1X]byte](most).Compress
+	})
+	lzotest.Stamps(t, "1(12)Old", all, func(most int) func(dst, src []byte) []byte {
+		return stream.NewScanner[stream.Old12, [stream.LZO1X]byte](most).Compress
+	})
+	lzotest.Stamps(t, "LinuxOld", all, func(most int) func(dst, src []byte) []byte {
+		return stream.NewScanner[stream.Old14, [stream.LZO1X]byte](most).Compress
+	})
+	lzotest.Stamps(t, "1(15)Old", all, func(most int) func(dst, src []byte) []byte {
+		return stream.NewScanner[stream.Old15, [stream.LZO1X]byte](most).Compress
+	})
 }
 
 func FuzzLinux(f *testing.F) {

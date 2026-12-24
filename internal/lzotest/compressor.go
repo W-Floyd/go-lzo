@@ -141,6 +141,23 @@ func CompareOracles(t *testing.T, compressors []Compressor, seedName, seedsName 
 	}
 }
 
+// Stamps checks that it doesn't matter to a stream.Scanner how many stamps there
+// are. With so few they are lowered within inputs, and the table is cleared
+// between them.
+func Stamps(t *testing.T, name string, all []Input, scanner func(most int) compress) {
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+		for _, most := range []int{50000, 70000} {
+			few := scanner(most)
+			for _, in := range all {
+				if !bytes.Equal(few(nil, in.Data), scanner(1<<30)(nil, in.Data)) {
+					t.Errorf("%s: differs with stamps up to %d", in.Name, most)
+				}
+			}
+		}
+	})
+}
+
 func number(name string, otherwise int) int {
 	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
 		return n

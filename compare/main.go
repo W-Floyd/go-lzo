@@ -280,7 +280,13 @@ func exact(corpus []file) {
 	for _, c := range references {
 		refs = append(refs, reference{c.name, all(c, in)})
 	}
-	for _, o := range []struct{ name, variable string }{{"Linux", "LZO_LINUX_ORACLE"}, {"LinuxOld", "LZO_LINUX_OLD_ORACLE"}, {"1(15)Old", "LZO_1_15_OLD_ORACLE"}} {
+	for _, o := range []struct{ name, variable string }{
+		{"Linux", "LZO_LINUX_ORACLE"},
+		{"LinuxOld", "LZO_LINUX_OLD_ORACLE"},
+		{"1(11)Old", "LZO_1_11_OLD_ORACLE"},
+		{"1(12)Old", "LZO_1_12_OLD_ORACLE"},
+		{"1(15)Old", "LZO_1_15_OLD_ORACLE"},
+	} {
 		if program := os.Getenv(o.variable); program != "" {
 			refs = append(refs, reference{o.name, oracle(program, in)})
 		}

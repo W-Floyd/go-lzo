@@ -18,6 +18,10 @@ func TestOptimizeRandom(t *testing.T) {
 	lzotest.RandomOptimize(t, Optimize, Decompress, streamtest.LZO1Y)
 }
 
+func TestOptimizeOutputs(t *testing.T) {
+	lzotest.OptimizeOutputs(t, Optimize, Decompress, streamtest.LZO1Y, compressors())
+}
+
 func TestOptimizeMemory(t *testing.T) { lzotest.Memory(t, Optimize) }
 
 // Each line of the golden file is a block's name and the start of the SHA-256 of
