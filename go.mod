@@ -1,3 +1,3 @@
 module github.com/W-Floyd/go-lzo
 
-go 1.27.4
+go 1.25
