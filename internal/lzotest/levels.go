@@ -39,7 +39,7 @@ func LevelInputs(blocks int) []Input {
 	all = append(all, Generate([]int{4096}, 0, blocks)...)
 	all = append(all, Generate([]int{20000}, 0, 2)...)
 	all = append(all, Quick(Generate([]int{120000}, 0, 2))...)
-	all = append(all, lastPair(65536), lastPair(65537), lastPair(65538))
+	all = append(all, lastPair(65536), lastPair(65537), lastPair(65538), firstPair(), deep())
 	// Input that is one literal run, at the limits of its encoding.
 	for _, n := range []int{1, 2, 3, 4, 18, 19, 237, 238, 239, 273, 274, 528, 529} {
 		all = append(all, Input{Name: fmt.Sprintf("noise-%d", n), Data: Symbols(256)(NewRNG(n), n)})
@@ -62,6 +62,28 @@ func lastPair(n int) Input {
 	b := CopyBack(r.Noise(nil, n-9, 256), 100, 6)
 	b = CopyBack(r.Noise(b, 1, 256), 50, 2)
 	return Input{Name: fmt.Sprintf("lastpair-%d", n), Data: b}
+}
+
+// firstPair ends in a match of 2 bytes with the start of the input.
+func firstPair() Input {
+	b := NewRNG(0).Noise(nil, 40, 256)
+	b = append(b, b[10:30]...)
+	b = append(b, ^b[30], b[0], b[1])
+	return Input{Name: "firstpair", Data: b}
+}
+
+// deep holds a match of 1101 bytes when a longer one starts a byte later, behind
+// 1500 other candidates: more than a quarter of level 9's chain.
+func deep() Input {
+	r := NewRNG(0)
+	s := r.Noise(nil, 1500, 256)
+	b := append([]byte{1, 2, 3, 4, 5}, s...)
+	for range 1500 {
+		b = r.Noise(append(b, s[:3]...), 1, 256)
+	}
+	b = append(append(b, 99), s[:1100]...)
+	b = append(append(b, ^s[1100], 7, 8, 9, 99), s...)
+	return Input{Name: "deep", Data: append(b, 1, 2, 3)}
 }
 
 var classDist = []int{1024, 1792, 2048, 2816, 3072, 16384, 32768, 49151}
