@@ -26,6 +26,8 @@ func kept() []keptEncoder {
 	return []keptEncoder{
 		{"1Old", "LZO_1_OLD_KEPT_ORACLE", new(Encoder1Old), CompressLinuxOld},
 		{"1v15Old", "LZO_1_15_OLD_KEPT_ORACLE", new(Encoder1v15Old), Compress1v15Old},
+		{"1Generic", "LZO_1_GENERIC_KEPT_ORACLE", new(Encoder1Generic), BuildGeneric.Compress1},
+		{"1v15Generic", "LZO_1_15_GENERIC_KEPT_ORACLE", new(Encoder1v15Generic), BuildGeneric.Compress1v15},
 	}
 }
 
@@ -94,6 +96,19 @@ func firstProbes() (all []lzotest.Input) {
 	return all
 }
 
+// leastScanned has blocks of about the least size that BuildGeneric scans, each
+// followed by one that has a match only with the entry that the one before left at
+// 8, where its own match passes over.
+func leastScanned() (all []lzotest.Input) {
+	for n := 30; n < 35; n++ {
+		s := fmt.Sprintf("aa%c%c", 'a'+n-29, 'A'+n)
+		all = append(all,
+			lzotest.Input{Name: fmt.Sprintf("scanned-%d", n), Data: []byte("01234567" + s + "89!#$%&()*+,-./:;<=>?@[]")[:n]},
+			lzotest.Input{Name: fmt.Sprintf("scanned-%d-next", n), Data: []byte("0123aaaa" + s + "89!#$%&()*" + s + "+,-./:;<=>?@[]^_{}~|")})
+	}
+	return all
+}
+
 var sequences = []struct {
 	file string
 	all  []lzotest.Input
@@ -105,7 +120,8 @@ var sequences = []struct {
 
 // Each line of a golden file is the name of a block and the starts of the SHA-256
 // of what LZO1X-1 and 1(15) of LZO 2.04 write if each block of the file is at the
-// same address and the table is kept.
+// same address and the table is kept. Those named generic are the same for the
+// generic build of 2.06.
 func TestKeptGolden(t *testing.T) {
 	for _, s := range sequences {
 		t.Run(s.file, func(t *testing.T) {
@@ -113,7 +129,8 @@ func TestKeptGolden(t *testing.T) {
 			for _, k := range kept() {
 				all = append(all, lzotest.Compressor{Name: k.name, Compress: k.encoder.Compress, Oracle: k.oracle})
 			}
-			lzotest.Golden(t, all, s.all, "testdata/"+s.file, *update)
+			lzotest.Golden(t, all[:2], s.all, "testdata/"+s.file, *update)
+			lzotest.Golden(t, all[2:], append(leastScanned(), s.all...), "testdata/generic-"+s.file, *update)
 		})
 	}
 }

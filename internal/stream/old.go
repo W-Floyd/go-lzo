@@ -62,10 +62,10 @@ func NewScanner[T OldTable, K OldKind](most int) *Scanner[T, K] {
 }
 
 // CompressNext gives all inputs the same stamps, so that those of earlier ones
-// count as positions in this one. It is for Old1X only.
+// count as positions in this one. It is for Old1X and Generic1X.
 func (s *Scanner[T, K]) CompressNext(dst, src []byte) []byte {
 	s.next, s.most = 1, math.MaxInt32
-	if n := len(src); n >= 14 && n < 18 {
+	if n := len(src); len(*new(K)) == len(Old1X{}) && n >= 14 && n < 18 {
 		// The one probe, at 4, can't match, but leaves an entry. Compress leaves
 		// it out, as minding it there slows the loop.
 		var longer [18]byte

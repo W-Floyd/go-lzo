@@ -37,3 +37,28 @@ func (e *Encoder1v15Old) Compress(dst, src []byte) []byte { return e.s.CompressN
 
 // Reset prepares for the first block of another file.
 func (e *Encoder1v15Old) Reset() { *e = Encoder1v15Old{} }
+
+// Encoder1Generic is Encoder1Old for releases 2.05 and 2.06 where BuildGeneric
+// applies.
+type Encoder1Generic struct {
+	s stream.Scanner[stream.Old14, stream.Generic1X]
+}
+
+// Compress is BuildGeneric.Compress1 for the next block. The spare capacity of dst
+// must not overlap src.
+func (e *Encoder1Generic) Compress(dst, src []byte) []byte { return e.s.CompressNext(dst, src) }
+
+// Reset prepares for the first block of another file.
+func (e *Encoder1Generic) Reset() { *e = Encoder1Generic{} }
+
+// Encoder1v15Generic is Encoder1Generic for LZO1X-1(15), which is lzop's level 1.
+type Encoder1v15Generic struct {
+	s stream.Scanner[stream.Old15, stream.Generic1X]
+}
+
+// Compress is BuildGeneric.Compress1v15 for the next block. The spare capacity of
+// dst must not overlap src.
+func (e *Encoder1v15Generic) Compress(dst, src []byte) []byte { return e.s.CompressNext(dst, src) }
+
+// Reset prepares for the first block of another file.
+func (e *Encoder1v15Generic) Reset() { *e = Encoder1v15Generic{} }

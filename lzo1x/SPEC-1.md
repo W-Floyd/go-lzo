@@ -135,6 +135,9 @@ the judging of the entries and which of them is written are as in the old one, a
 - The last run is never shorter than 16 bytes if n > 20.
 - At most n + n/23 + 5 bytes.
 - The table is not cleared here either, and [Stale table](SPEC-LINUX-OLD.md#stale-table) applies.
+  So do the rules for [every input at the same address](SPEC-LINUX-OLD.md#every-input-at-the-same-address), but
+  for the one about n = 14..17: an input of less than 32 bytes leaves the table as it is. lzop with one of
+  these builds is such a case, too. In files of 12 blocks a cleared table gave only the first, a kept one all.
 
 ## What it does not depend on
 

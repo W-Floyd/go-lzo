@@ -42,7 +42,8 @@ const (
 	// among them, and on any if built not to use unaligned access.
 	//
 	// A caller's later blocks can differ, because these use their table again
-	// without clearing it. This is the output with a cleared table.
+	// without clearing it. This is the output with a cleared table; for lzop's blocks
+	// there are Encoder1Generic and Encoder1v15Generic.
 	BuildGeneric = Build(stream.BuildGeneric)
 )
 

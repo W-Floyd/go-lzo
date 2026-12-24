@@ -21,7 +21,8 @@ is LZO1X-1, `Compress1v11Old`, `Compress1v12Old`, `Compress1v15Old`, and
 functions are methods of `Build`, as in `lzo1x.Build206I386.Compress1(nil, block)`;
 [this table](lzo1x/SPEC-1.md#releases) has the machines.
 For lzop files made with those, whose blocks depend on the ones before, there are
-`Encoder1Old` (levels 2 to 6) and `Encoder1v15Old` (level 1).
+`Encoder1Old` (levels 2 to 6) and `Encoder1v15Old` (level 1), and `Encoder1Generic`
+and `Encoder1v15Generic` for 2.05 and 2.06 on ARM, MIPS and the like.
 
 It also has the kernel's own compressor, LZO1X-1 or plain "lzo", which was
 replaced once. Vendors copied the newer one into older kernels, so try both.
@@ -119,4 +120,6 @@ and so on for `1-11`, `1-12`, `1-15` and `1y-1`, each with `2.05-amd64`, `2.05-i
 `2.05-ppc`, `2.06-i386`, `2.06-ppc`, `2.06-generic` and `2.07-be`.
 
 `LZO_1_OLD_KEPT_ORACLE` and `LZO_1_15_OLD_KEPT_ORACLE` are for `Encoder1Old` and
-`Encoder1v15Old`: they have every input at one address and never clear the table.
+`Encoder1v15Old`, `LZO_1_GENERIC_KEPT_ORACLE` and `LZO_1_15_GENERIC_KEPT_ORACLE` for
+`Encoder1Generic` and `Encoder1v15Generic`: they have every input at one address and
+never clear the table.
