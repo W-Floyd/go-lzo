@@ -123,7 +123,7 @@ func decompress[F sized, D dictionary](dst, src []byte, limit, speed int, dict D
 		if run >= len(src)-i { // an opcode must follow
 			return dst, ErrTruncated
 		}
-		out = append(out, src[i:i+run]...)
+		out = append(reserve(out, run), src[i:i+run]...)
 		left -= run
 		i += run
 		if room := min(left, cap(out)-len(out)); speed > exact && room >= fastOut && len(src)-i >= fastIn {
@@ -272,6 +272,7 @@ func extended(src []byte, i, base, left int) (sum, next int, err error) {
 }
 
 func appendMatch(out []byte, dist, length int) []byte {
+	out = reserve(out, length)
 	from := len(out) - dist
 	for length > 0 {
 		// If the match overlaps itself, each round doubles what can be copied.
@@ -282,12 +283,22 @@ func appendMatch(out []byte, dist, length int) []byte {
 	return out
 }
 
+// reserve makes room for n more bytes. It at least doubles the length, as append
+// alone grows large slices by a quarter, which copies a highly compressed output
+// several times.
+func reserve(out []byte, n int) []byte {
+	if cap(out)-len(out) >= n {
+		return out
+	}
+	return slices.Grow(out, max(n, len(out)))
+}
+
 // appendZeros is kept out of Decompress, whose other instructions it slows by
 // some 3% when inlined.
 //
 //go:noinline
 func appendZeros(out []byte, n int) []byte {
-	out = slices.Grow(out, n)[:len(out)+n]
+	out = reserve(out, n)[:len(out)+n]
 	clear(out[len(out)-n:])
 	return out
 }
