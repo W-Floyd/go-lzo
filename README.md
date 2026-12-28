@@ -76,6 +76,19 @@ block to decode faster, at the same size. lzop 1.04 does this to its levels 7 to
 out, err := lzo1x.Optimize(nil, lzo1x.Compress(nil, block, 9), len(block))
 ```
 
+Package `lzo`, at the root, has all of these as values of one type, `Encoder`, and finds
+which ones give exactly the same bytes as some data, by trying all:
+
+```go
+found, err := lzo.Search{}.Find(ctx, lzo.Pair{Packed: packed, Plain: block}) // lzo.ErrNotFound if none does
+again := found[0].Compress(nil, block)                                       // the same bytes
+```
+
+Often several fit, above all for small blocks. Give it more blocks to tell them apart. Any that
+fits all of them rebuilds them, so it need not be the one that made them. `FindStream` is for
+the blocks of an lzop file, and `Rank` counts the blocks each encoder gives, for when none gives
+all, as with the older kernels. It reads no containers, and does not try dictionaries.
+
 Missing are the library's older formats: LZO1, LZO1A, LZO1B, LZO1C, LZO1F and LZO2A.
 
 LZO and the kernel are GPL. The code here was written without access to their source,

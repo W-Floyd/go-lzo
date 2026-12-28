@@ -30,11 +30,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [internal, lzo1x, lzo1y, lzo1z, lzorle]
+        package: [., ./internal/..., ./lzo1x, ./lzo1y, ./lzo1z, ./lzorle]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
-      - run: go test -race -short ./${{ matrix.package }}/...
+      - run: go test -race -short ${{ matrix.package }}
