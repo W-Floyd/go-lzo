@@ -7,13 +7,24 @@
 // compressor. SPEC.md describes the one, FORMAT.md the other.
 package lzorle
 
-import "github.com/W-Floyd/go-lzo/internal/stream"
+import (
+	"context"
+
+	"github.com/W-Floyd/go-lzo/internal/stream"
+)
 
 const blockSize = 49151
 
 // Compress appends the compressed form of src to dst and returns the extended
 // slice. The spare capacity of dst must not overlap src. Compress is safe for
 // concurrent use.
-func Compress(dst, src []byte) []byte {
-	return stream.Compress[stream.Table13](append(dst, 17, 1), src, blockSize, stream.LZORLE)
+//
+// It stops soon after ctx is done, and then returns dst as given and the context's
+// error.
+func Compress(ctx context.Context, dst, src []byte) ([]byte, error) {
+	out, err := stream.Compress[stream.Table13](ctx, append(dst, 17, 1), src, blockSize, stream.LZORLE)
+	if err != nil {
+		return dst, err
+	}
+	return out, nil
 }

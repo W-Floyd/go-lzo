@@ -4,6 +4,7 @@
 package stream
 
 import (
+	"context"
 	"fmt"
 	"math/bits"
 )
@@ -24,12 +25,13 @@ const (
 
 // CompressBuild is Compress as a build has it, with a table of 1<<size entries.
 // It is apart from Compress to keep that fast.
-func CompressBuild(dst, src []byte, build Build, size, blockSize int, format Format) []byte {
+func CompressBuild(ctx context.Context, dst, src []byte, build Build, size, blockSize int, format Format) ([]byte, error) {
 	if build < Build205AMD64 || build > Build207BigEndian {
 		panic(fmt.Sprintf("lzo: there is no build %d", build))
 	}
 	w := Writer{Out: dst, Src: src, Y: format == LZO1Y}
-	for start := 0; len(src)-start > blockMargin; {
+	err := ctx.Err()
+	for start := 0; err == nil && len(src)-start > blockMargin; err = ctx.Err() {
 		n := min(blockSize, len(src)-start)
 		if start-w.Done+n < minScan {
 			break
@@ -37,7 +39,10 @@ func CompressBuild(dst, src []byte, build Build, size, blockSize int, format For
 		build.block(&w, start, start+n, size)
 		start += n
 	}
-	return w.Finish()
+	if err != nil {
+		return dst, err
+	}
+	return w.Finish(), nil
 }
 
 func (b Build) block(w *Writer, start, stop, size int) {

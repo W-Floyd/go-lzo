@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"flag"
 	"fmt"
@@ -235,7 +236,9 @@ func dictionaries(corpus []file) {
 		dst := room(128 << 10)
 		fmt.Printf("\n%s with a dictionary of %d bytes, MB/s (size in %%)\n%s\n", from.name, len(dict), heading)
 		for _, f := range dictFormats {
-			ours := compressor{"ours", func(dst, src []byte) []byte { return f.compress(dst[:0], src, dict, 8) }}
+			ours := compressor{"ours", func(dst, src []byte) []byte {
+				return must(f.compress(context.Background(), dst[:0], src, dict, 8))
+			}}
 			theirs := compressor{"liblzo2", liblzo2Dict(f.letter, 8, dict)}
 			compression("ours "+f.name, ours, sets, dst)
 			compression("liblzo2 "+f.name, theirs, sets, dst)
@@ -247,7 +250,7 @@ func dictionaries(corpus []file) {
 			for i := range *pieces {
 				in := pick(r, corpus)
 				level := 1 + i%9
-				if bytes.Equal(f.compress(nil, in, dict, level), liblzo2Dict(f.letter, level, dict)(room(len(in)), in)) {
+				if bytes.Equal(must(f.compress(context.Background(), nil, in, dict, level)), liblzo2Dict(f.letter, level, dict)(room(len(in)), in)) {
 					same++
 				}
 			}

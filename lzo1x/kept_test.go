@@ -5,6 +5,7 @@ package lzo1x
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"strconv"
@@ -16,10 +17,10 @@ import (
 type keptEncoder struct {
 	name, oracle string
 	encoder      interface {
-		Compress(dst, src []byte) []byte
+		Compress(ctx context.Context, dst, src []byte) ([]byte, error)
 		Reset()
 	}
-	first func(dst, src []byte) []byte // the same with a cleared table
+	first compress // the same with a cleared table
 }
 
 func kept() []keptEncoder {
@@ -142,7 +143,7 @@ func TestKept(t *testing.T) {
 			var before [][]byte
 			differ := false
 			for i, in := range s.all {
-				out := k.encoder.Compress(prefix, in.Data)
+				out := lzotest.Must(k.encoder.Compress(context.Background(), prefix, in.Data))
 				if !bytes.HasPrefix(out, prefix) {
 					t.Fatalf("%s: %s lost the start of dst", in.Name, k.name)
 				}
@@ -153,7 +154,7 @@ func TestKept(t *testing.T) {
 				if back, err := Decompress(nil, out, len(in.Data)); err != nil || !bytes.Equal(back, in.Data) {
 					t.Fatalf("%s: %s does not round trip: %v", in.Name, k.name, err)
 				}
-				same := bytes.Equal(out, k.first(nil, in.Data))
+				same := bytes.Equal(out, lzotest.Must(k.first(context.Background(), nil, in.Data)))
 				if i == 0 && !same {
 					t.Errorf("%s: %s differs from a cleared table", in.Name, k.name)
 				}
@@ -165,13 +166,13 @@ func TestKept(t *testing.T) {
 			}
 			k.encoder.Reset()
 			for i, in := range s.all {
-				if !bytes.Equal(k.encoder.Compress(nil, bytes.Clone(in.Data)), before[i]) {
+				if !bytes.Equal(lzotest.Must(k.encoder.Compress(context.Background(), nil, bytes.Clone(in.Data))), before[i]) {
 					t.Fatalf("%s: %s differs after Reset", in.Name, k.name)
 				}
 			}
 			for _, in := range s.all {
 				k.encoder.Reset()
-				if !bytes.Equal(k.encoder.Compress(nil, in.Data), k.first(nil, in.Data)) {
+				if !bytes.Equal(lzotest.Must(k.encoder.Compress(context.Background(), nil, in.Data)), lzotest.Must(k.first(context.Background(), nil, in.Data))) {
 					t.Errorf("%s: %s after Reset differs from a cleared table", in.Name, k.name)
 				}
 			}
@@ -198,7 +199,7 @@ func TestKeptOracle(t *testing.T) {
 				k.encoder.Reset()
 				for i, want := range lzotest.Oracle(t, all, program) {
 					blocks++
-					if !bytes.Equal(k.encoder.Compress(nil, all[i].Data), want) {
+					if !bytes.Equal(lzotest.Must(k.encoder.Compress(context.Background(), nil, all[i].Data)), want) {
 						if wrong++; wrong <= 5 {
 							t.Errorf("%s differs", all[i].Name)
 						}

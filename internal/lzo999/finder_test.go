@@ -5,6 +5,7 @@ package lzo999
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
@@ -23,7 +24,7 @@ func TestReuse(t *testing.T) {
 }
 
 func parseWith(f *finder, src []byte, level int) []byte {
-	f.begin(src, nil)
+	f.begin(context.Background(), src, nil)
 	defer f.end()
 	return parse[[LZO1Z]byte](nil, f, &levels[level])
 }

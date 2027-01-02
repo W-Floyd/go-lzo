@@ -4,6 +4,7 @@
 package lzo999
 
 import (
+	"context"
 	"encoding/binary"
 	"math"
 	"math/bits"
@@ -81,6 +82,7 @@ type finder struct {
 	ranks [ringSize]uint16
 	own   [ringSize]uint16
 
+	ctx    context.Context
 	start  int    // of the input in src
 	joined []byte // backs src if there is a dictionary
 }
@@ -94,7 +96,8 @@ const (
 
 func newFinder() *finder { return &finder{base: 1} }
 
-func (f *finder) begin(src, dict []byte) {
+func (f *finder) begin(ctx context.Context, src, dict []byte) {
+	f.ctx = ctx
 	f.start = 0
 	if len(dict) > 0 {
 		dict = dict[max(len(dict)-maxDist, 0):]
@@ -113,7 +116,7 @@ func (f *finder) begin(src, dict []byte) {
 
 func (f *finder) end() {
 	f.base += len(f.src)
-	f.src = nil
+	f.src, f.ctx = nil, nil
 	if cap(f.joined) > maxJoined {
 		f.joined = nil
 	}

@@ -5,6 +5,7 @@ package lzorle_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 
 	"github.com/W-Floyd/go-lzo/lzorle"
@@ -12,7 +13,10 @@ import (
 
 func Example() {
 	block := bytes.Repeat([]byte("abcd"), 1024)
-	packed := lzorle.Compress(nil, block)
+	packed, err := lzorle.Compress(context.Background(), nil, block)
+	if err != nil {
+		panic(err)
+	}
 	plain, err := lzorle.Decompress(nil, packed, len(block))
 	fmt.Println(len(packed) < len(block), bytes.Equal(plain, block), err)
 	// Output: true true <nil>

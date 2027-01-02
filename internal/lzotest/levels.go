@@ -5,6 +5,7 @@ package lzotest
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -14,19 +15,21 @@ import (
 )
 
 type (
-	compress   = func(dst, src []byte) []byte
+	compress   = func(ctx context.Context, dst, src []byte) ([]byte, error)
 	decompress = func(dst, src []byte, limit int) ([]byte, error)
 )
 
 // Levels are the nine compressors that a "999" one is. The oracle takes the
 // level as its argument.
-func Levels(compress func(dst, src []byte, level int) []byte, oracle string) (all []Compressor) {
+func Levels(compress func(ctx context.Context, dst, src []byte, level int) ([]byte, error), oracle string) (all []Compressor) {
 	for level := 1; level <= 9; level++ {
 		all = append(all, Compressor{
-			Name:     strconv.Itoa(level),
-			Compress: func(dst, src []byte) []byte { return compress(dst, src, level) },
-			Oracle:   oracle,
-			Args:     []string{strconv.Itoa(level)},
+			Name: strconv.Itoa(level),
+			Compress: func(ctx context.Context, dst, src []byte) ([]byte, error) {
+				return compress(ctx, dst, src, level)
+			},
+			Oracle: oracle,
+			Args:   []string{strconv.Itoa(level)},
 		})
 	}
 	return all
@@ -351,7 +354,7 @@ func Concurrent(t *testing.T, c Compressor, decompress decompress) {
 		for range 8 {
 			wg.Go(func() {
 				for _, in := range all {
-					back, err := decompress(nil, c.Compress(nil, in.Data), len(in.Data))
+					back, err := decompress(nil, c.Pack(nil, in.Data), len(in.Data))
 					if err != nil || !bytes.Equal(back, in.Data) {
 						t.Errorf("%s: does not round trip: %v", in.Name, err)
 					}
@@ -365,10 +368,10 @@ func Concurrent(t *testing.T, c Compressor, decompress decompress) {
 // Allocations checks that there are none with room in dst.
 func Allocations(t *testing.T, c Compressor, decompress decompress) {
 	src := Words(NewRNG(0), 4096)
-	in := c.Compress(nil, src)
+	in := c.Pack(nil, src)
 	dst := bytes.Clone(in)
 	// The pool may be emptied by a collection, so allow for a rare one.
-	if n := testing.AllocsPerRun(1000, func() { dst = c.Compress(dst[:0], src) }); n >= 1 {
+	if n := testing.AllocsPerRun(1000, func() { dst = c.Pack(dst[:0], src) }); n >= 1 {
 		t.Errorf("%s: %v allocations per call", c.Name, n)
 	}
 	out := make([]byte, 0, len(src))
@@ -379,7 +382,7 @@ func Allocations(t *testing.T, c Compressor, decompress decompress) {
 }
 
 // OutOfRange checks that levels there are none of panic.
-func OutOfRange(t *testing.T, compress func(dst, src []byte, level int) []byte) {
+func OutOfRange(t *testing.T, compress func(ctx context.Context, dst, src []byte, level int) ([]byte, error)) {
 	for _, level := range []int{-1, 0, 10} {
 		func() {
 			defer func() {
@@ -387,7 +390,7 @@ func OutOfRange(t *testing.T, compress func(dst, src []byte, level int) []byte) 
 					t.Errorf("level %d did not panic", level)
 				}
 			}()
-			compress(nil, nil, level)
+			compress(t.Context(), nil, nil, level)
 		}()
 	}
 }

@@ -84,8 +84,8 @@ type Match struct {
 
 // Search finds what compressed some data. The zero value is ready to use.
 //
-// Its methods stop early if the context is done, but not within a block, and then return
-// the context's error. They don't try preset dictionaries.
+// Its methods stop early if the context is done, but not while decompressing a block, and
+// then return the context's error. They don't try preset dictionaries.
 type Search struct {
 	// Workers is the most goroutines at work. 0 is one for each processor.
 	Workers int
@@ -177,13 +177,13 @@ func (s Search) count(ctx context.Context, encoders []Encoder, blocks []Pair, ev
 		stream := e.Stream()
 		var out []byte
 		for j, b := range blocks {
-			if ctx.Err() != nil {
-				return false
-			}
 			if !fits[j] || b.Packed == nil && !e.Kept {
 				continue
 			}
-			out = stream.Compress(out[:0], b.Plain)
+			var err error
+			if out, err = stream.Compress(ctx, out[:0], b.Plain); err != nil {
+				return false
+			}
 			switch {
 			case b.Packed == nil:
 			case bytes.Equal(out, b.Packed):

@@ -81,7 +81,7 @@ func TestBuildsUnknown(t *testing.T) {
 					t.Errorf("build %d did not panic", b)
 				}
 			}()
-			b.Compress1(nil, nil)
+			b.Compress1(t.Context(), nil, nil)
 		}()
 	}
 }

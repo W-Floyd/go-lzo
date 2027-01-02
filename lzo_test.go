@@ -6,9 +6,9 @@ package lzo
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
@@ -18,15 +18,13 @@ import (
 	"github.com/W-Floyd/go-lzo/lzorle"
 )
 
-type compress = func(dst, src []byte) []byte
-
-func level(f func(dst, src []byte, level int) []byte, level int) compress {
-	return func(dst, src []byte) []byte { return f(dst, src, level) }
+func level(f func(ctx context.Context, dst, src []byte, level int) ([]byte, error), level int) compressFunc {
+	return func(ctx context.Context, dst, src []byte) ([]byte, error) { return f(ctx, dst, src, level) }
 }
 
 // want has what each of Encoders is to give.
-func want() map[Encoder]compress {
-	m := map[Encoder]compress{
+func want() map[Encoder]compressFunc {
+	m := map[Encoder]compressFunc{
 		{Variant: Variant1}:                          lzo1x.Compress1,
 		{Variant: Variant1v11}:                       lzo1x.Compress1v11,
 		{Variant: Variant1v12}:                       lzo1x.Compress1v12,
@@ -45,12 +43,8 @@ func want() map[Encoder]compress {
 		m[Encoder{Format: LZO1Z, Level: l}] = level(lzo1z.Compress, l)
 	}
 	for l := 7; l <= 9; l++ {
-		m[Encoder{Level: l, Optimized: true}] = func(dst, src []byte) []byte {
-			out, err := lzo1x.Optimize(dst, lzo1x.Compress(nil, src, l), len(src))
-			if err != nil {
-				panic(err)
-			}
-			return out
+		m[Encoder{Level: l, Optimized: true}] = func(ctx context.Context, dst, src []byte) ([]byte, error) {
+			return lzo1x.Optimize(dst, lzotest.Must(lzo1x.Compress(ctx, nil, src, l)), len(src))
 		}
 	}
 	for _, b := range []struct {
@@ -99,8 +93,8 @@ func TestEncoders(t *testing.T) {
 		}
 		var joined []byte
 		for _, src := range inputs() {
-			packed := e.Compress([]byte("before"), src)
-			if !bytes.Equal(packed, f([]byte("before"), src)) {
+			packed := lzotest.Must(e.Compress(t.Context(), []byte("before"), src))
+			if !bytes.Equal(packed, lzotest.Must(f(t.Context(), []byte("before"), src))) {
 				t.Errorf("%v gives other output", e)
 			}
 			if plain, err := e.Decompress(nil, packed[6:], len(src)); err != nil || !bytes.Equal(plain, src) {
@@ -153,7 +147,7 @@ func TestNoEncoder(t *testing.T) {
 		{Format: LZO1Y, Variant: Variant1, Build: BuildOld, Kept: true},
 	} {
 		for name, f := range map[string]func(){
-			"Compress": func() { e.Compress(nil, nil) },
+			"Compress": func() { e.Compress(t.Context(), nil, nil) },
 			"Stream":   func() { e.Stream() },
 		} {
 			func() {
@@ -168,9 +162,9 @@ func TestNoEncoder(t *testing.T) {
 	}
 }
 
-func pairs(f compress, blocks [][]byte) (list []Pair) {
+func pairs(f compressFunc, blocks [][]byte) (list []Pair) {
 	for _, b := range blocks {
-		list = append(list, Pair{f(nil, b), b})
+		list = append(list, Pair{lzotest.Must(f(context.Background(), nil, b)), b})
 	}
 	return list
 }
@@ -190,7 +184,7 @@ func TestFind(t *testing.T) {
 			t.Errorf("%v: found %v, %v for a short block", e, found, err)
 		}
 		for _, x := range found {
-			if !bytes.Equal(x.Compress(nil, short[0].Plain), short[0].Packed) {
+			if !bytes.Equal(lzotest.Must(x.Compress(ctx, nil, short[0].Plain)), short[0].Packed) {
 				t.Errorf("%v: %v is wrong", e, x)
 			}
 		}
@@ -199,7 +193,7 @@ func TestFind(t *testing.T) {
 
 func TestNotFound(t *testing.T) {
 	src := lzotest.Words(lzotest.NewRNG(1), 5000)
-	good := Pair{lzo1x.Compress1(nil, src), src}
+	good := Pair{lzotest.Must(lzo1x.Compress1(t.Context(), nil, src)), src}
 	other := bytes.Clone(src)
 	other[4000] ^= 1
 	// A valid block that no encoder writes: one literal run for all.
@@ -243,17 +237,83 @@ func TestNotFound(t *testing.T) {
 	}
 }
 
-func TestCancelled(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	b := Pair{lzo1x.Compress1(nil, nil), nil}
-	_, err1 := Search{}.Find(ctx, b)
-	_, err2 := Search{}.FindStream(ctx, b)
-	_, err3 := Search{}.Rank(ctx, b)
-	for _, err := range []error{err1, err2, err3} {
-		if !errors.Is(err, context.Canceled) {
-			t.Error(err)
+// countdown is done once Err was called so many times.
+type countdown struct {
+	context.Context
+	left atomic.Int64
+}
+
+func newCountdown(calls int) *countdown {
+	c := &countdown{Context: context.Background()}
+	c.left.Store(int64(calls))
+	return c
+}
+
+func (c *countdown) Err() error {
+	if c.left.Add(-1) < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestSearchCancelled(t *testing.T) {
+	src := lzotest.Words(lzotest.NewRNG(1), 200000)
+	b := Pair{lzotest.Must(lzo1x.Compress1(t.Context(), nil, src)), src}
+	for _, calls := range []int{0, 20} {
+		s := Search{Workers: 1}
+		_, err1 := s.Find(newCountdown(calls), b)
+		_, err2 := s.FindStream(newCountdown(calls), b)
+		_, err3 := s.Rank(newCountdown(calls), b)
+		for _, err := range []error{err1, err2, err3} {
+			if err != context.Canceled {
+				t.Errorf("after %d calls: %v", calls, err)
+			}
 		}
+	}
+}
+
+func TestCompressCancelled(t *testing.T) {
+	type row struct {
+		name  string
+		fresh func() compressFunc
+	}
+	var rows []row
+	for _, e := range StreamEncoders() {
+		rows = append(rows, row{e.String(), func() compressFunc { return e.Stream().Compress }})
+	}
+	src := lzotest.Mixed(lzotest.NewRNG(5), 200000)
+	dict := lzotest.Words(lzotest.NewRNG(6), 50000)
+	for name, f := range map[string]func(ctx context.Context, dst, src, dict []byte, level int) ([]byte, error){
+		"LZO1X": lzo1x.CompressDict, "LZO1Y": lzo1y.CompressDict, "LZO1Z": lzo1z.CompressDict,
+	} {
+		rows = append(rows, row{name + " with a dictionary", func() compressFunc {
+			return func(ctx context.Context, dst, src []byte) ([]byte, error) { return f(ctx, dst, src, dict, 8) }
+		}})
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := newCountdown(1 << 30)
+			want, err := r.fresh()(ctx, nil, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 1<<30 - int(ctx.left.Load())
+			if most := len(src) / (64 << 10); calls <= most {
+				t.Errorf("the context is looked at %d times, not more than %d", calls, most)
+			}
+			for _, n := range []int{0, 1, calls / 2, calls - 1} {
+				dst := append(make([]byte, 0, 2*len(src)), "before"...)
+				out, err := r.fresh()(newCountdown(n), dst, src)
+				if err != context.Canceled || string(out) != "before" || &out[0] != &dst[0] {
+					t.Errorf("done after %d of %d calls: %d bytes, %v", n, calls, len(out), err)
+				}
+				// What it left in a table does not matter.
+				if out, err = r.fresh()(t.Context(), nil, src); err != nil || !bytes.Equal(out, want) {
+					t.Errorf("other output after that, %v", err)
+				}
+			}
+		})
 	}
 }
 
@@ -271,7 +331,7 @@ func TestFindStream(t *testing.T) {
 	blocks := similar()
 	for _, c := range []struct {
 		Encoder
-		compress
+		compress compressFunc
 	}{
 		{Encoder{Variant: Variant1, Build: BuildOld, Kept: true}, new(lzo1x.Encoder1Old).Compress},
 		{Encoder{Variant: Variant1v15, Build: BuildOld, Kept: true}, new(lzo1x.Encoder1v15Old).Compress},
@@ -282,11 +342,11 @@ func TestFindStream(t *testing.T) {
 			file := pairs(c.compress, blocks)
 			stream := c.Encoder.Stream()
 			for i, b := range file {
-				if !bytes.Equal(stream.Compress(nil, b.Plain), b.Packed) {
+				if !bytes.Equal(lzotest.Must(stream.Compress(ctx, nil, b.Plain)), b.Packed) {
 					t.Errorf("Stream gives another block %d", i)
 				}
 			}
-			if !bytes.Equal(c.Encoder.Compress(nil, blocks[0]), file[0].Packed) {
+			if !bytes.Equal(lzotest.Must(c.Encoder.Compress(ctx, nil, blocks[0])), file[0].Packed) {
 				t.Error("Compress is not as for the first block")
 			}
 			stored := slices.Clone(file)

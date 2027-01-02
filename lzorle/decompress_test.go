@@ -5,6 +5,7 @@ package lzorle
 
 import (
 	"bytes"
+	"context"
 	"math"
 	"testing"
 
@@ -87,7 +88,7 @@ func TestDecompressMemory(t *testing.T) {
 		t.Errorf("capacity %d for 1 byte, error %v", cap(out), err)
 	}
 	for _, src := range [][]byte{lzotest.Pages()[0], make([]byte, 4096)} {
-		in := Compress(nil, src)
+		in := lzotest.Must(Compress(context.Background(), nil, src))
 		out = make([]byte, 0, len(src))
 		if n := testing.AllocsPerRun(100, func() { out, err = Decompress(out[:0], in, len(src)) }); n != 0 || err != nil {
 			t.Errorf("%v allocations with room in dst, error %v", n, err)
@@ -100,7 +101,7 @@ func FuzzDecompress(f *testing.F) {
 		f.Add(e.Input(f), 1000)
 	}
 	for _, in := range lzotest.GenerateZeros([]int{40, 700}, 0, 1) {
-		f.Add(Compress(nil, in.Data), len(in.Data))
+		f.Add(lzotest.Must(Compress(context.Background(), nil, in.Data)), len(in.Data))
 	}
 	f.Fuzz(func(t *testing.T, data []byte, limit int) {
 		prefix := []byte("KEPT")

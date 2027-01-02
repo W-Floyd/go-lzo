@@ -5,6 +5,7 @@ package lzotest
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -206,7 +207,7 @@ func OptimizeOutputs(t *testing.T, optimize, decompress decompress, format strea
 	for _, c := range compressors {
 		changed := false
 		for _, in := range GenerateTrigrams([]int{100, 4096, 30000}, 0, 8) {
-			b := c.Compress(nil, in.Data)
+			b := c.Pack(nil, in.Data)
 			CheckOptimize(t, optimize, decompress, format, b, len(in.Data))
 			out, _ := optimize(nil, b, len(in.Data))
 			changed = changed || !bytes.Equal(out, b)
@@ -238,12 +239,12 @@ func rewritable(format streamtest.Format, seed, count int) (all []Input) {
 }
 
 func optimizer(optimize decompress, oracle string) Compressor {
-	return Compressor{Name: "optimize", Oracle: oracle, Compress: func(dst, src []byte) []byte {
+	return Compressor{Name: "optimize", Oracle: oracle, Compress: func(_ context.Context, dst, src []byte) ([]byte, error) {
 		out, err := optimize(dst, src, 1<<30)
 		if err != nil {
-			return []byte(err.Error())
+			return []byte(err.Error()), nil
 		}
-		return out
+		return out, nil
 	}}
 }
 
@@ -253,7 +254,7 @@ func OptimizeGolden(t *testing.T, optimize decompress, format streamtest.Format,
 	all := rewritable(format, 0, 300)
 	for _, in := range append(Generate([]int{50, 1000, 4096}, 0, 1), GenerateClasses([]int{4096, 60000}, 0, 2)...) {
 		for _, c := range compressors {
-			all = append(all, Input{Name: in.Name + "/" + c.Name, Data: c.Compress(nil, in.Data)})
+			all = append(all, Input{Name: in.Name + "/" + c.Name, Data: c.Pack(nil, in.Data)})
 		}
 	}
 	hits := map[string]int{}
@@ -280,13 +281,13 @@ func CompareOptimizer(t *testing.T, optimize decompress, format streamtest.Forma
 	all := rewritable(format, seed, 50000*seeds)
 	for _, in := range append(Generate([]int{100, 1000, 4096}, seed, 20*seeds), GenerateClasses([]int{4096, 60000}, seed, 10*seeds)...) {
 		for _, c := range compressors {
-			all = append(all, Input{Name: in.Name + "/" + c.Name, Data: c.Compress(nil, in.Data)})
+			all = append(all, Input{Name: in.Name + "/" + c.Name, Data: c.Pack(nil, in.Data)})
 		}
 	}
 	c := optimizer(optimize, oracle)
 	changed := 0
 	for i, want := range Oracle(t, all, program) {
-		if in := all[i]; !bytes.Equal(c.Compress(nil, in.Data), want) {
+		if in := all[i]; !bytes.Equal(c.Pack(nil, in.Data), want) {
 			t.Fatalf("%s differs: %x", in.Name, in.Data)
 		} else if !bytes.Equal(in.Data, want) {
 			changed++

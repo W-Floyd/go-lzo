@@ -5,6 +5,7 @@ package lzo1x
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -149,7 +150,7 @@ func FuzzDecompress(f *testing.F) {
 		f.Add(e.Input(f), 1000)
 	}
 	for _, in := range lzotest.Generate([]int{40, 700}, 0, 1) {
-		f.Add(Compress(nil, in.Data, 8), len(in.Data))
+		f.Add(lzotest.Must(Compress(context.Background(), nil, in.Data, 8)), len(in.Data))
 	}
 	f.Fuzz(func(t *testing.T, data []byte, limit int) {
 		prefix := []byte("KEPT")
@@ -177,7 +178,7 @@ func BenchmarkDecompress(b *testing.B) {
 			var packed [][]byte
 			longest := 0
 			for _, src := range set.all {
-				packed = append(packed, Compress(nil, src, level))
+				packed = append(packed, lzotest.Must(Compress(context.Background(), nil, src, level)))
 				longest = max(longest, len(src))
 			}
 			b.Run(fmt.Sprintf("%s/%d", set.name, level), func(b *testing.B) {

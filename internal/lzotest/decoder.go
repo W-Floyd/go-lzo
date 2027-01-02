@@ -55,7 +55,7 @@ func DecoderSeeds(f *testing.F, examples []Example, compressors ...Compressor) {
 	}
 	for _, in := range append(Generate([]int{40, 700}, 0, 1), GenerateClasses([]int{3000}, 0, 4)...) {
 		for _, c := range compressors {
-			f.Add(c.Compress(nil, in.Data), len(in.Data))
+			f.Add(c.Pack(nil, in.Data), len(in.Data))
 		}
 	}
 }

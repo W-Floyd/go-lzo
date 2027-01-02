@@ -5,6 +5,7 @@ package lzotest
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -21,9 +22,9 @@ type decompressDict = func(dst, src, dict []byte, limit int) ([]byte, error)
 // Dict is what a package has for preset dictionaries, to be tested.
 type Dict struct {
 	Format          streamtest.Format
-	Compress        func(dst, src, dict []byte, level int) []byte
+	Compress        func(ctx context.Context, dst, src, dict []byte, level int) ([]byte, error)
 	Decompress      decompressDict
-	Plain           func(dst, src []byte, level int) []byte
+	Plain           func(ctx context.Context, dst, src []byte, level int) ([]byte, error)
 	PlainDecompress decompress
 	Oracle, Decoder string // environment variables that name programs
 }
@@ -45,7 +46,9 @@ func (d Dict) reference(dict []byte) decompress {
 func (d Dict) levels() []Compressor {
 	all := Levels(d.Plain, d.Oracle)
 	for i := range all {
-		all[i].CompressDict = func(dst, src, dict []byte) []byte { return d.Compress(dst, src, dict, i+1) }
+		all[i].CompressDict = func(ctx context.Context, dst, src, dict []byte) ([]byte, error) {
+			return d.Compress(ctx, dst, src, dict, i+1)
+		}
 	}
 	return all
 }
@@ -133,7 +136,7 @@ func (d Dict) roundTrip(t *testing.T, c Compressor, in Input) {
 	RoundTrip(t, c, 16, in, d.reference(in.Dict), d.with(in.Dict))
 	out := c.run(nil, in)
 	if m := len(in.Dict); m == 0 {
-		if !bytes.Equal(out, c.Compress(nil, in.Data)) {
+		if !bytes.Equal(out, c.Pack(nil, in.Data)) {
 			t.Fatalf("%s: level %s differs with an empty dictionary", in.Name, c.Name)
 		}
 		RoundTrip(t, c, 16, in, d.with(nil), d.PlainDecompress)
@@ -166,12 +169,12 @@ func (d Dict) RoundTrip(t *testing.T) {
 // Concurrent shares a dictionary, which the race detector sees any write to.
 func (d Dict) Concurrent(t *testing.T) {
 	in := split(Words(NewRNG(1), 24000), 20000)
-	want := d.Compress(nil, in.Data, in.Dict, 8)
+	want := Must(d.Compress(context.Background(), nil, in.Data, in.Dict, 8))
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
 			for range 5 {
-				out := d.Compress(nil, in.Data, in.Dict, 8)
+				out := Must(d.Compress(context.Background(), nil, in.Data, in.Dict, 8))
 				back, err := d.Decompress(nil, out, in.Dict, len(in.Data))
 				if !bytes.Equal(out, want) || !bytes.Equal(back, in.Data) || err != nil {
 					t.Errorf("differs when run at once, error %v", err)
@@ -186,9 +189,9 @@ func (d Dict) Concurrent(t *testing.T) {
 // decoder's use follows the size of the output.
 func (d Dict) Memory(t *testing.T) {
 	in := split(Words(NewRNG(0), 50000), 45904)
-	packed := d.Compress(nil, in.Data, in.Dict, 8)
+	packed := Must(d.Compress(context.Background(), nil, in.Data, in.Dict, 8))
 	dst := bytes.Clone(packed)
-	if n := testing.AllocsPerRun(200, func() { dst = d.Compress(dst[:0], in.Data, in.Dict, 8) }); n >= 1 {
+	if n := testing.AllocsPerRun(200, func() { dst = Must(d.Compress(context.Background(), dst[:0], in.Data, in.Dict, 8)) }); n >= 1 {
 		t.Errorf("%v allocations per call", n)
 	}
 	out := make([]byte, 0, len(in.Data))
@@ -203,7 +206,9 @@ func (d Dict) Memory(t *testing.T) {
 
 // OutOfRange checks that levels there are none of panic.
 func (d Dict) OutOfRange(t *testing.T) {
-	OutOfRange(t, func(dst, src []byte, level int) []byte { return d.Compress(dst, src, []byte("abc"), level) })
+	OutOfRange(t, func(ctx context.Context, dst, src []byte, level int) ([]byte, error) {
+		return d.Compress(ctx, dst, src, []byte("abc"), level)
+	})
 }
 
 // CompareOracle takes the seed and the amount of work from LZO_SEED and LZO_SEEDS.
@@ -255,7 +260,9 @@ func dictBlocks(n int) (dict []byte, blocks [][]byte) {
 }
 
 func (d Dict) BenchmarkCompress(b *testing.B) {
-	d.benchmark(b, func(dst, src, _, dict []byte) []byte { return d.Compress(dst, src, dict, 8) })
+	d.benchmark(b, func(dst, src, _, dict []byte) []byte {
+		return Must(d.Compress(context.Background(), dst, src, dict, 8))
+	})
 }
 
 func (d Dict) BenchmarkDecompress(b *testing.B) {
@@ -273,7 +280,7 @@ func (d Dict) benchmark(b *testing.B, f func(dst, src, packed, dict []byte) []by
 		dict, blocks := dictBlocks(n)
 		packed := make([][]byte, len(blocks))
 		for i, src := range blocks {
-			packed[i] = d.Compress(nil, src, dict, 8)
+			packed[i] = Must(d.Compress(context.Background(), nil, src, dict, 8))
 		}
 		b.Run(strconv.Itoa(n), func(b *testing.B) {
 			b.SetBytes(int64(n * len(blocks)))

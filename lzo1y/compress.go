@@ -10,6 +10,8 @@
 package lzo1y
 
 import (
+	"context"
+
 	"github.com/W-Floyd/go-lzo/internal/lzo999"
 	"github.com/W-Floyd/go-lzo/internal/stream"
 )
@@ -20,8 +22,11 @@ const blockSize = 49152
 // slice. Level is 1 to 9, as in LZO; 8 is what the library's plain "999" entry
 // point uses. Any other level panics. The spare capacity of dst must not
 // overlap src. Compress is safe for concurrent use.
-func Compress(dst, src []byte, level int) []byte {
-	return lzo999.Compress(dst, src, nil, level, lzo999.LZO1Y)
+//
+// It stops soon after ctx is done, and then returns dst as given and the context's
+// error.
+func Compress(ctx context.Context, dst, src []byte, level int) ([]byte, error) {
+	return lzo999.Compress(ctx, dst, src, nil, level, lzo999.LZO1Y)
 }
 
 // CompressDict is Compress with a preset dictionary, which DecompressDict must be
@@ -34,22 +39,24 @@ func Compress(dst, src []byte, level int) []byte {
 //
 // The library's compress_dict is level 8. dict is only read, and the spare capacity
 // of dst must not overlap it either.
-func CompressDict(dst, src, dict []byte, level int) []byte {
-	return lzo999.Compress(dst, src, dict, level, lzo999.LZO1Y)
+func CompressDict(ctx context.Context, dst, src, dict []byte, level int) ([]byte, error) {
+	return lzo999.Compress(ctx, dst, src, dict, level, lzo999.LZO1Y)
 }
 
 // Compress1 is Compress with the output of LZO1Y-1 in the LZO library. The spare
 // capacity of dst must not overlap src. It is safe for concurrent use.
 //
 // This is the output of release 2.07 and later, and of 2.06 on x86-64.
-func Compress1(dst, src []byte) []byte {
-	return stream.Compress[stream.Table14](dst, src, blockSize, stream.LZO1Y)
+func Compress1(ctx context.Context, dst, src []byte) ([]byte, error) {
+	return stream.Compress[stream.Table14](ctx, dst, src, blockSize, stream.LZO1Y)
 }
 
 // Compress1Old is Compress1 with the output of releases 1.08 and 2.00 to 2.04.
 //
 // A caller's later blocks can differ, because these releases use their table
 // again without clearing it. This is the output with a cleared table.
-func Compress1Old(dst, src []byte) []byte { return old14.Compress(dst, src) }
+func Compress1Old(ctx context.Context, dst, src []byte) ([]byte, error) {
+	return old14.Compress(ctx, dst, src)
+}
 
 var old14 stream.OldPool[stream.Old14, stream.Old1Y]

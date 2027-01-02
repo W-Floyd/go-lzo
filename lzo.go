@@ -6,6 +6,7 @@
 package lzo
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/W-Floyd/go-lzo/lzo1x"
@@ -152,7 +153,11 @@ func (e Encoder) String() string {
 // Compress appends the compressed form of src to dst and returns the extended slice. With
 // Kept it is that of a Stream's first block. The spare capacity of dst must not overlap
 // src. Compress is safe for concurrent use.
-func (e Encoder) Compress(dst, src []byte) []byte { return e.compressor()(dst, src) }
+//
+// It stops soon after ctx is done, and then returns dst as given and the context's error.
+func (e Encoder) Compress(ctx context.Context, dst, src []byte) ([]byte, error) {
+	return e.compressor()(ctx, dst, src)
+}
 
 // Decompress is that of the format's package, whose errors it returns. Only Format matters.
 func (e Encoder) Decompress(dst, src []byte, limit int) ([]byte, error) {
@@ -169,10 +174,12 @@ func (e Encoder) Decompress(dst, src []byte, limit int) ([]byte, error) {
 	panic(fmt.Sprintf("lzo: there is no %v", e.Format))
 }
 
+type compressFunc = func(ctx context.Context, dst, src []byte) ([]byte, error)
+
 // Stream compresses blocks that one caller compressed in turn. It is not safe for
 // concurrent use.
 type Stream struct {
-	compress func(dst, src []byte) []byte
+	compress compressFunc
 }
 
 // Stream returns one that is ready for the first block. Without Kept, it does the same as
@@ -180,18 +187,21 @@ type Stream struct {
 func (e Encoder) Stream() *Stream { return &Stream{e.compressor()} }
 
 // Compress is Encoder.Compress for the next block. With Kept it needs all of them, also
-// those that were then stored uncompressed.
-func (s *Stream) Compress(dst, src []byte) []byte { return s.compress(dst, src) }
+// those that were then stored uncompressed, and after an error only a new Stream will do,
+// from the first block on.
+func (s *Stream) Compress(ctx context.Context, dst, src []byte) ([]byte, error) {
+	return s.compress(ctx, dst, src)
+}
 
 // compressor returns a function that is safe for concurrent use unless e is Kept.
-func (e Encoder) compressor() func(dst, src []byte) []byte {
+func (e Encoder) compressor() compressFunc {
 	if f := e.find(); f != nil {
 		return f
 	}
 	panic(fmt.Sprintf("lzo: there is no encoder %v", e))
 }
 
-func (e Encoder) find() func(dst, src []byte) []byte {
+func (e Encoder) find() compressFunc {
 	if e.Variant == Variant999 {
 		if e.Level < 1 || e.Level > 9 || e.Build != BuildCurrent || e.Kept {
 			return nil
@@ -222,8 +232,8 @@ func (e Encoder) find() func(dst, src []byte) []byte {
 
 func (b Build) numbered() bool { return b >= Build205AMD64 && b <= BuildGeneric }
 
-func (e Encoder) find999() func(dst, src []byte) []byte {
-	var compress func(dst, src []byte, level int) []byte
+func (e Encoder) find999() compressFunc {
+	var compress func(ctx context.Context, dst, src []byte, level int) ([]byte, error)
 	var optimize func(dst, src []byte, limit int) ([]byte, error)
 	switch e.Format {
 	case LZO1X:
@@ -237,18 +247,22 @@ func (e Encoder) find999() func(dst, src []byte) []byte {
 	case compress == nil || e.Optimized && optimize == nil:
 		return nil
 	case e.Optimized:
-		return func(dst, src []byte) []byte {
-			dst, err := optimize(dst, compress(nil, src, e.Level), len(src))
+		return func(ctx context.Context, dst, src []byte) ([]byte, error) {
+			packed, err := compress(ctx, nil, src, e.Level)
+			if err != nil {
+				return dst, err
+			}
+			dst, err = optimize(dst, packed, len(src))
 			if err != nil {
 				panic(err) // it is our own output
 			}
-			return dst
+			return dst, nil
 		}
 	}
-	return func(dst, src []byte) []byte { return compress(dst, src, e.Level) }
+	return func(ctx context.Context, dst, src []byte) ([]byte, error) { return compress(ctx, dst, src, e.Level) }
 }
 
-func (e Encoder) findKept() func(dst, src []byte) []byte {
+func (e Encoder) findKept() compressFunc {
 	e.Kept = false
 	switch e {
 	case Encoder{Variant: Variant1, Build: BuildOld}:
@@ -263,9 +277,9 @@ func (e Encoder) findKept() func(dst, src []byte) []byte {
 	return nil
 }
 
-func (e Encoder) find1X() func(dst, src []byte) []byte {
-	var current, old func(dst, src []byte) []byte
-	var build func(b lzo1x.Build, dst, src []byte) []byte
+func (e Encoder) find1X() compressFunc {
+	var current, old compressFunc
+	var build func(b lzo1x.Build, ctx context.Context, dst, src []byte) ([]byte, error)
 	switch e.Variant {
 	case Variant1:
 		current, old, build = lzo1x.Compress1, lzo1x.CompressLinuxOld, lzo1x.Build.Compress1
@@ -284,7 +298,9 @@ func (e Encoder) find1X() func(dst, src []byte) []byte {
 	case e.Build == BuildOld:
 		return old
 	case e.Build.numbered():
-		return func(dst, src []byte) []byte { return build(lzo1x.Build(e.Build), dst, src) }
+		return func(ctx context.Context, dst, src []byte) ([]byte, error) {
+			return build(lzo1x.Build(e.Build), ctx, dst, src)
+		}
 	}
 	return nil
 }

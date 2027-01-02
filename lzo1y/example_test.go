@@ -5,6 +5,7 @@ package lzo1y_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 
 	"github.com/W-Floyd/go-lzo/lzo1y"
@@ -12,7 +13,10 @@ import (
 
 func Example() {
 	block := bytes.Repeat([]byte("abcd"), 1024)
-	packed := lzo1y.Compress(nil, block, 8)
+	packed, err := lzo1y.Compress(context.Background(), nil, block, 8)
+	if err != nil {
+		panic(err)
+	}
 	plain, err := lzo1y.Decompress(nil, packed, len(block))
 	fmt.Println(len(packed) < len(block), bytes.Equal(plain, block), err)
 	// Output: true true <nil>
@@ -21,11 +25,15 @@ func Example() {
 func ExampleCompressDict() {
 	dict := []byte("a header that all the blocks have")
 	block := []byte("a header that all the blocks have, and more")
-	packed := lzo1y.CompressDict(nil, block, dict, 8)
+	packed, err := lzo1y.CompressDict(context.Background(), nil, block, dict, 8)
+	if err != nil {
+		panic(err)
+	}
 	plain, err := lzo1y.DecompressDict(nil, packed, dict, 4096)
-	fmt.Println(len(packed) < len(lzo1y.Compress(nil, block, 8)))
+	without, err2 := lzo1y.Compress(context.Background(), nil, block, 8)
+	fmt.Println(len(packed) < len(without), err2)
 	fmt.Printf("%s %v\n", plain, err)
 	// Output:
-	// true
+	// true <nil>
 	// a header that all the blocks have, and more <nil>
 }

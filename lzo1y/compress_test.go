@@ -5,6 +5,7 @@ package lzo1y
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"testing"
 
@@ -81,7 +82,7 @@ func oldInputs() []lzotest.Input {
 }
 
 func TestScannerStamps(t *testing.T) {
-	lzotest.Stamps(t, "LZO1Y-1Old", oldInputs(), func(most int) func(dst, src []byte) []byte {
+	lzotest.Stamps(t, "LZO1Y-1Old", oldInputs(), func(most int) func(ctx context.Context, dst, src []byte) ([]byte, error) {
 		return stream.NewScanner[stream.Old14, stream.Old1Y](most).Compress
 	})
 }
@@ -111,7 +112,7 @@ func reference(dst, src []byte, limit int) ([]byte, error) {
 // documentation warns.
 func TestAcceptsLZO1X(t *testing.T) {
 	for _, in := range lzotest.LevelInputs(1) {
-		out, err := Decompress(nil, lzo1x.Compress(nil, in.Data, 8), 20*len(in.Data))
+		out, err := Decompress(nil, lzotest.Must(lzo1x.Compress(context.Background(), nil, in.Data, 8)), 20*len(in.Data))
 		if err != nil || len(out) < len(in.Data) {
 			t.Errorf("%s: %d bytes from %d, error %v", in.Name, len(out), len(in.Data), err)
 		}

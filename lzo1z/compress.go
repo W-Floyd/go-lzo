@@ -6,14 +6,21 @@
 // from any compressor. SPEC.md describes the compressor, FORMAT.md the format.
 package lzo1z
 
-import "github.com/W-Floyd/go-lzo/internal/lzo999"
+import (
+	"context"
+
+	"github.com/W-Floyd/go-lzo/internal/lzo999"
+)
 
 // Compress appends the compressed form of src to dst and returns the extended
 // slice. Level is 1 to 9, as in LZO; 8 is what the library's plain "999" entry
 // point uses. Any other level panics. The spare capacity of dst must not
 // overlap src. Compress is safe for concurrent use.
-func Compress(dst, src []byte, level int) []byte {
-	return lzo999.Compress(dst, src, nil, level, lzo999.LZO1Z)
+//
+// It stops soon after ctx is done, and then returns dst as given and the context's
+// error.
+func Compress(ctx context.Context, dst, src []byte, level int) ([]byte, error) {
+	return lzo999.Compress(ctx, dst, src, nil, level, lzo999.LZO1Z)
 }
 
 // CompressDict is Compress with a preset dictionary, which DecompressDict must be
@@ -26,6 +33,6 @@ func Compress(dst, src []byte, level int) []byte {
 //
 // The library's compress_dict is level 8. dict is only read, and the spare capacity
 // of dst must not overlap it either.
-func CompressDict(dst, src, dict []byte, level int) []byte {
-	return lzo999.Compress(dst, src, dict, level, lzo999.LZO1Z)
+func CompressDict(ctx context.Context, dst, src, dict []byte, level int) ([]byte, error) {
+	return lzo999.Compress(ctx, dst, src, dict, level, lzo999.LZO1Z)
 }

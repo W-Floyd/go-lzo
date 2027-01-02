@@ -3,7 +3,11 @@
 
 package lzo1y
 
-import "github.com/W-Floyd/go-lzo/internal/stream"
+import (
+	"context"
+
+	"github.com/W-Floyd/go-lzo/internal/stream"
+)
 
 // Build is one of the releases 2.05 to 2.07 of the LZO library on a machine where
 // LZO1Y-1 gives other output than Compress1, which is for all others from 2.06
@@ -25,9 +29,9 @@ const (
 var generic14 stream.OldPool[stream.Old14, stream.Generic1Y]
 
 // Compress1 is the package's Compress1 with the output of a build.
-func (b Build) Compress1(dst, src []byte) []byte {
+func (b Build) Compress1(ctx context.Context, dst, src []byte) ([]byte, error) {
 	if b == BuildGeneric {
-		return generic14.Compress(dst, src)
+		return generic14.Compress(ctx, dst, src)
 	}
-	return stream.CompressBuild(dst, src, stream.Build(b), 14, blockSize, stream.LZO1Y)
+	return stream.CompressBuild(ctx, dst, src, stream.Build(b), 14, blockSize, stream.LZO1Y)
 }

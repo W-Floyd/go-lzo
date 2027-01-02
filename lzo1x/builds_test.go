@@ -4,13 +4,14 @@
 package lzo1x
 
 import (
+	"context"
 	"slices"
 	"testing"
 
 	"github.com/W-Floyd/go-lzo/internal/lzotest"
 )
 
-type compress = func(dst, src []byte) []byte
+type compress = func(ctx context.Context, dst, src []byte) ([]byte, error)
 
 // builds are the seven of each compressor in turn. Their oracles are the programs
 // enc-1-2.05-amd64, enc-1-11-2.05-amd64 and so on in one directory.
@@ -94,7 +95,7 @@ func TestBuildsUnknown(t *testing.T) {
 						t.Errorf("method %d of build %d did not panic", i, b)
 					}
 				}()
-				f(nil, nil)
+				f(t.Context(), nil, nil)
 			}()
 		}
 	}

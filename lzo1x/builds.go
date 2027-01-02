@@ -3,7 +3,11 @@
 
 package lzo1x
 
-import "github.com/W-Floyd/go-lzo/internal/stream"
+import (
+	"context"
+
+	"github.com/W-Floyd/go-lzo/internal/stream"
+)
 
 // Build is one of the releases 2.05 to 2.07 of the LZO library on a machine where
 // LZO1X-1 and its variants give other output than Compress1 and the like, which
@@ -55,37 +59,37 @@ var (
 )
 
 // Compress1 is the package's Compress1 with the output of a build.
-func (b Build) Compress1(dst, src []byte) []byte {
+func (b Build) Compress1(ctx context.Context, dst, src []byte) ([]byte, error) {
 	if b == BuildGeneric {
-		return generic14.Compress(dst, src)
+		return generic14.Compress(ctx, dst, src)
 	}
-	return b.compress(dst, src, 14)
+	return b.compress(ctx, dst, src, 14)
 }
 
 // Compress1v11 is the package's Compress1v11 with the output of a build.
-func (b Build) Compress1v11(dst, src []byte) []byte {
+func (b Build) Compress1v11(ctx context.Context, dst, src []byte) ([]byte, error) {
 	if b == BuildGeneric {
-		return generic11.Compress(dst, src)
+		return generic11.Compress(ctx, dst, src)
 	}
-	return b.compress(dst, src, 11)
+	return b.compress(ctx, dst, src, 11)
 }
 
 // Compress1v12 is the package's Compress1v12 with the output of a build.
-func (b Build) Compress1v12(dst, src []byte) []byte {
+func (b Build) Compress1v12(ctx context.Context, dst, src []byte) ([]byte, error) {
 	if b == BuildGeneric {
-		return generic12.Compress(dst, src)
+		return generic12.Compress(ctx, dst, src)
 	}
-	return b.compress(dst, src, 12)
+	return b.compress(ctx, dst, src, 12)
 }
 
 // Compress1v15 is the package's Compress1v15 with the output of a build.
-func (b Build) Compress1v15(dst, src []byte) []byte {
+func (b Build) Compress1v15(ctx context.Context, dst, src []byte) ([]byte, error) {
 	if b == BuildGeneric {
-		return generic15.Compress(dst, src)
+		return generic15.Compress(ctx, dst, src)
 	}
-	return b.compress(dst, src, 13)
+	return b.compress(ctx, dst, src, 13)
 }
 
-func (b Build) compress(dst, src []byte, size int) []byte {
-	return stream.CompressBuild(dst, src, stream.Build(b), size, blockSize, stream.LZO1X)
+func (b Build) compress(ctx context.Context, dst, src []byte, size int) ([]byte, error) {
+	return stream.CompressBuild(ctx, dst, src, stream.Build(b), size, blockSize, stream.LZO1X)
 }

@@ -85,7 +85,7 @@ func Distinct(t *testing.T, compressors []Compressor, all []Input) {
 	outs := make([][][]byte, len(compressors))
 	for i, c := range compressors {
 		for _, in := range all {
-			outs[i] = append(outs[i], c.Compress(nil, in.Data))
+			outs[i] = append(outs[i], c.Pack(nil, in.Data))
 		}
 		for j := range i {
 			if slices.EqualFunc(outs[i], outs[j], bytes.Equal) {

@@ -5,6 +5,7 @@ package lzo1x
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -43,7 +44,7 @@ func TestRoundTrip(t *testing.T) {
 func checkRoundTrip(t *testing.T, in lzotest.Input, level int) {
 	t.Helper()
 	prefix := []byte("kept")
-	out := Compress(prefix, in.Data, level)
+	out := lzotest.Must(Compress(context.Background(), prefix, in.Data, level))
 	if !bytes.HasPrefix(out, prefix) {
 		t.Fatalf("%s: level %d lost the start of dst", in.Name, level)
 	}
@@ -129,7 +130,7 @@ func TestPairs(t *testing.T) {
 	}
 	wrong := 0
 	for i, p := range all {
-		if !bytes.Equal(Compress(nil, p.plain, 8), p.packed) {
+		if !bytes.Equal(lzotest.Must(Compress(context.Background(), nil, p.plain, 8)), p.packed) {
 			if wrong++; wrong <= 5 {
 				t.Errorf("pair %d differs", i)
 			}
@@ -174,7 +175,7 @@ func BenchmarkCompress(b *testing.B) {
 				var dst []byte
 				for b.Loop() {
 					for _, src := range set.all {
-						dst = Compress(dst[:0], src, level)
+						dst = lzotest.Must(Compress(context.Background(), dst[:0], src, level))
 					}
 				}
 			})

@@ -18,15 +18,20 @@ func ExampleSearch_Find() {
 	for i := range 20000 {
 		block = strconv.AppendInt(block, int64(i*i), 7)
 	}
-	packed := lzo1x.Compress(nil, block, 6)
+	ctx := context.Background()
+	packed, err := lzo1x.Compress(ctx, nil, block, 6)
+	if err != nil {
+		panic(err)
+	}
 
-	found, err := lzo.Search{}.Find(context.Background(), lzo.Pair{Packed: packed, Plain: block})
+	found, err := lzo.Search{}.Find(ctx, lzo.Pair{Packed: packed, Plain: block})
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(found)
-	fmt.Println(bytes.Equal(found[0].Compress(nil, block), packed))
+	again, err := found[0].Compress(ctx, nil, block)
+	fmt.Println(bytes.Equal(again, packed), err)
 	// Output:
 	// [LZO1X-999 level 6]
-	// true
+	// true <nil>
 }

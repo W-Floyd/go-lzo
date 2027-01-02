@@ -6,6 +6,7 @@
 package lzo999
 
 import (
+	"context"
 	"fmt"
 	"sync"
 )
@@ -61,6 +62,9 @@ type settings struct {
 
 const never = maxMatch + 1
 
+// work is about how many candidates may be tried between looks at the context.
+const work = 1 << 18
+
 var levels = [10]settings{
 	1: {4, 0, 0, never, false},
 	2: {8, 0, 0, never, false},
@@ -76,37 +80,55 @@ var levels = [10]settings{
 var finders = sync.Pool{New: func() any { return newFinder() }}
 
 // Compress is lzo1x.CompressDict for any of the formats.
-func Compress(dst, src, dict []byte, level int, format Format) []byte {
+func Compress(ctx context.Context, dst, src, dict []byte, level int, format Format) ([]byte, error) {
 	if level < 1 || level > 9 {
 		panic(fmt.Sprintf("%s: level %d is not in 1..9", [...]string{"lzo1x", "lzo1y", "lzo1z"}[format], level))
 	}
+	if err := ctx.Err(); err != nil {
+		return dst, err
+	}
 	f := finders.Get().(*finder)
-	f.begin(src, dict)
+	f.begin(ctx, src, dict)
+	var out []byte
 	switch set := &levels[level]; format {
 	case LZO1X:
-		dst = parse[[LZO1X]byte](dst, f, set)
+		out = parse[[LZO1X]byte](dst, f, set)
 	case LZO1Y:
-		dst = parse[[LZO1Y]byte](dst, f, set)
+		out = parse[[LZO1Y]byte](dst, f, set)
 	case LZO1Z:
-		dst = parse[[LZO1Z]byte](dst, f, set)
+		out = parse[[LZO1Z]byte](dst, f, set)
 	}
 	f.end()
 	finders.Put(f)
-	return dst
+	if out == nil {
+		return dst, ctx.Err()
+	}
+	return out, nil
 }
 
+// parse returns nil if the context was done before the end.
 func parse[F sized](dst []byte, f *finder, set *settings) []byte {
 	c := classesOf[F]()
 	w := writer[F]{out: dst, src: f.src, start: len(dst)}
 	n := len(f.src)
 	p := f.start
+	stop := f.stop(p, set.chain)
 	f.ranked = set.chain > 32 // else it does not pay
 	f.stepped = set.shorten
 	if c.repeat && set.shorten {
 		f.search(p, set.chain) // for its own length
 	}
 	var m match // the first byte is always a literal, even if a dictionary has it
-	for p < n {
+	for {
+		if p >= stop {
+			if p >= n {
+				break
+			}
+			if f.ctx.Err() != nil {
+				return nil
+			}
+			stop = f.stop(p, set.chain)
+		}
 		if !c.usable(m, w.run, w.written()) {
 			w.run++
 			p++
@@ -167,6 +189,9 @@ func parse[F sized](dst []byte, f *finder, set *settings) []byte {
 	w.literals(n)
 	return append(w.out, 17, 0, 0)
 }
+
+// stop is where a parse at p is to look at the context again, or the end.
+func (f *finder) stop(p, chain int) int { return p + min(len(f.src)-p, work/chain) }
 
 func (c classes) usable(m match, run int, written bool) bool {
 	switch m.length {

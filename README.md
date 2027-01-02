@@ -6,19 +6,19 @@ same bytes, so that data they compressed (the blocks of some
 UBIFS images, say) can be stored expanded and rebuilt.
 
 ```go
-out := lzo1x.Compress(nil, block, 8)  // LZO1X-999, levels 1 to 9; 8 is lzo1x_999_compress
-out := lzo1x.Compress1(nil, block)    // LZO1X-1, also miniLZO
-out := lzo1x.Compress1v11(nil, block) // LZO1X-1(11)
-out := lzo1x.Compress1v12(nil, block) // LZO1X-1(12)
-out := lzo1x.Compress1v15(nil, block) // LZO1X-1(15)
-block, err := lzo1x.Decompress(nil, out, 4096) // at most 4096 bytes
+out, err := lzo1x.Compress(ctx, nil, block, 8)  // LZO1X-999, levels 1 to 9; 8 is lzo1x_999_compress
+out, err := lzo1x.Compress1(ctx, nil, block)    // LZO1X-1, also miniLZO
+out, err := lzo1x.Compress1v11(ctx, nil, block) // LZO1X-1(11)
+out, err := lzo1x.Compress1v12(ctx, nil, block) // LZO1X-1(12)
+out, err := lzo1x.Compress1v15(ctx, nil, block) // LZO1X-1(15)
+block, err := lzo1x.Decompress(nil, out, 4096)  // at most 4096 bytes
 ```
 
 The fast ones, LZO1X-1 and its variants, are those of LZO 2.07 and later, and of
 2.06 on x86-64. For releases 1.08 and 2.00 to 2.04 there are `CompressLinuxOld`, which
 is LZO1X-1, `Compress1v11Old`, `Compress1v12Old`, `Compress1v15Old`, and
 `lzo1y.Compress1Old`. For 2.05, 2.06 on other machines and big-endian 2.07 the same
-functions are methods of `Build`, as in `lzo1x.Build206I386.Compress1(nil, block)`;
+functions are methods of `Build`, as in `lzo1x.Build206I386.Compress1(ctx, nil, block)`;
 [this table](lzo1x/SPEC-1.md#releases) has the machines.
 For lzop files made with those, whose blocks depend on the ones before, there are
 `Encoder1Old` (levels 2 to 6) and `Encoder1v15Old` (level 1), and `Encoder1Generic`
@@ -28,8 +28,8 @@ It also has the kernel's own compressor, LZO1X-1 or plain "lzo", which was
 replaced once. Vendors copied the newer one into older kernels, so try both.
 
 ```go
-out := lzo1x.CompressLinux(nil, block)    // Linux 3.9 to 7.4, also 2.6.32.64, 3.2.61 and 3.4.95 on
-out := lzo1x.CompressLinuxOld(nil, block) // Linux 2.6.23 to 3.8
+out, err := lzo1x.CompressLinux(ctx, nil, block)    // Linux 3.9 to 7.4, also 2.6.32.64, 3.2.61 and 3.4.95 on
+out, err := lzo1x.CompressLinuxOld(ctx, nil, block) // Linux 2.6.23 to 3.8
 ```
 
 The older kernels reuse a table without clearing it, so a few of a device's
@@ -44,7 +44,7 @@ Package `lzorle` is for that variant. It compresses exactly as Linux does from
 any compressor, but not plain LZO1X.
 
 ```go
-out := lzorle.Compress(nil, page)
+out, err := lzorle.Compress(ctx, nil, page)
 page, err := lzorle.Decompress(nil, out, 4096)
 ```
 
@@ -52,9 +52,9 @@ Packages `lzo1y` and `lzo1z` are for two more formats of the LZO library, again
 with the bytes of its compressors: LZO1Y-999 and LZO1Y-1, and LZO1Z-999, the only one.
 
 ```go
-out := lzo1y.Compress(nil, block, 8)
-out := lzo1y.Compress1(nil, block)
-out := lzo1z.Compress(nil, block, 8)
+out, err := lzo1y.Compress(ctx, nil, block, 8)
+out, err := lzo1y.Compress1(ctx, nil, block)
+out, err := lzo1z.Compress(ctx, nil, block, 8)
 block, err := lzo1z.Decompress(nil, out, 4096)
 ```
 
@@ -65,7 +65,7 @@ All three take a preset dictionary, as the library's `compress_level` and
 `decompress_dict_safe` do. A wrong one may go unnoticed, so keep a checksum.
 
 ```go
-out := lzo1x.CompressDict(nil, block, dict, 8) // of dict, the last 49151 bytes count
+out, err := lzo1x.CompressDict(ctx, nil, block, dict, 8) // of dict, the last 49151 bytes count
 block, err := lzo1x.DecompressDict(nil, out, dict, 4096)
 ```
 
@@ -73,7 +73,7 @@ block, err := lzo1x.DecompressDict(nil, out, dict, 4096)
 block to decode faster, at the same size. lzop 1.04 does this to its levels 7 to 9.
 
 ```go
-out, err := lzo1x.Optimize(nil, lzo1x.Compress(nil, block, 9), len(block))
+out, err := lzo1x.Optimize(nil, packed, len(block)) // of lzo1x.Compress at level 9
 ```
 
 Package `lzo`, at the root, has all of these as values of one type, `Encoder`, and finds
@@ -81,7 +81,7 @@ which ones give exactly the same bytes as some data, by trying all:
 
 ```go
 found, err := lzo.Search{}.Find(ctx, lzo.Pair{Packed: packed, Plain: block}) // lzo.ErrNotFound if none does
-again := found[0].Compress(nil, block)                                       // the same bytes
+again, err := found[0].Compress(ctx, nil, block)                             // the same bytes
 ```
 
 Often several fit, above all for small blocks. Give it more blocks to tell them apart. Any that

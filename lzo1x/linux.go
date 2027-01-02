@@ -3,7 +3,11 @@
 
 package lzo1x
 
-import "github.com/W-Floyd/go-lzo/internal/stream"
+import (
+	"context"
+
+	"github.com/W-Floyd/go-lzo/internal/stream"
+)
 
 const blockSize = 49152
 
@@ -13,8 +17,8 @@ const blockSize = 49152
 //
 // The version number of a vendor's kernel does not settle which of
 // CompressLinux and CompressLinuxOld applies, so try both.
-func CompressLinux(dst, src []byte) []byte {
-	return stream.Compress[stream.Table13](dst, src, blockSize, stream.LZO1X)
+func CompressLinux(ctx context.Context, dst, src []byte) ([]byte, error) {
+	return stream.Compress[stream.Table13](ctx, dst, src, blockSize, stream.LZO1X)
 }
 
 // CompressLinuxOld is Compress with the output of LZO1X-1 ("lzo") in Linux
@@ -29,8 +33,8 @@ func CompressLinux(dst, src []byte) []byte {
 //
 // It is also the output of LZO1X-1 in the LZO library up to 2.04, which does
 // the same; for lzop's blocks there is Encoder1Old.
-func CompressLinuxOld(dst, src []byte) []byte {
-	return old14.Compress(dst, src)
+func CompressLinuxOld(ctx context.Context, dst, src []byte) ([]byte, error) {
+	return old14.Compress(ctx, dst, src)
 }
 
 var (

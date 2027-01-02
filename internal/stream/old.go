@@ -4,11 +4,16 @@
 package stream
 
 import (
+	"context"
 	"math"
 	"sync"
 )
 
-const maxDist = 49151
+const (
+	maxDist = 49151
+
+	pollEvery = 1 << 16 // bytes of input between looks at the context
+)
 
 // OldTable is what the table of a Scanner may be. As a type parameter its size
 // is a constant to the compiler.
@@ -37,14 +42,14 @@ type (
 // the generic one of 2.05 and 2.06, with a cleared table for each input.
 type OldPool[T OldTable, K OldKind] struct{ scanners sync.Pool }
 
-func (o *OldPool[T, K]) Compress(dst, src []byte) []byte {
+func (o *OldPool[T, K]) Compress(ctx context.Context, dst, src []byte) ([]byte, error) {
 	s, _ := o.scanners.Get().(*Scanner[T, K])
 	if s == nil {
 		s = NewScanner[T, K](math.MaxInt32)
 	}
-	dst = s.Compress(dst, src)
+	dst, err := s.Compress(ctx, dst, src)
 	o.scanners.Put(s)
-	return dst
+	return dst, err
 }
 
 // Scanner holds the table. Its entries are stamps, position less origin, and the
@@ -62,21 +67,28 @@ func NewScanner[T OldTable, K OldKind](most int) *Scanner[T, K] {
 }
 
 // CompressNext gives all inputs the same stamps, so that those of earlier ones
-// count as positions in this one. It is for Old1X and Generic1X.
-func (s *Scanner[T, K]) CompressNext(dst, src []byte) []byte {
+// count as positions in this one. It is for Old1X and Generic1X. After an error
+// the table has part of an input.
+func (s *Scanner[T, K]) CompressNext(ctx context.Context, dst, src []byte) ([]byte, error) {
 	s.next, s.most = 1, math.MaxInt32
 	if n := len(src); len(*new(K)) == len(Old1X{}) && n >= 14 && n < 18 {
 		// The one probe, at 4, can't match, but leaves an entry. Compress leaves
 		// it out, as minding it there slows the loop.
 		var longer [18]byte
 		copy(longer[:], src)
-		s.Compress(dst, longer[:])
+		if _, err := s.Compress(ctx, dst, longer[:]); err != nil {
+			return dst, err
+		}
 	}
-	return s.Compress(dst, src)
+	return s.Compress(ctx, dst, src)
 }
 
 // Compress clears the table, in effect.
-func (s *Scanner[T, K]) Compress(dst, src []byte) []byte {
+func (s *Scanner[T, K]) Compress(ctx context.Context, dst, src []byte) ([]byte, error) {
+	err := ctx.Err()
+	if err != nil {
+		return dst, err
+	}
 	y, generic := len(*new(K))&1 != 0, len(*new(K))&2 != 0
 	margin, near := 13, maxDistNr
 	if y {
@@ -98,10 +110,17 @@ func (s *Scanner[T, K]) Compress(dst, src []byte) []byte {
 		end = 0
 	}
 	anchor := 0
+	limit := min(pollEvery, s.most+origin) // one check in the loop for two things
 	for p := 4; p < end; {
-		if p-origin > s.most {
-			// So that stamp 0 stays out of reach.
-			origin = s.lower(origin, p-maxDist-1)
+		if p > limit {
+			if err = ctx.Err(); err != nil {
+				break
+			}
+			if p-origin > s.most {
+				// So that stamp 0 stays out of reach.
+				origin = s.lower(origin, p-maxDist-1)
+			}
+			limit = p + min(pollEvery, s.most+origin-p, end-p)
 		}
 		stamp := p - origin
 		v := load32(src, p)
@@ -129,7 +148,10 @@ func (s *Scanner[T, K]) Compress(dst, src []byte) []byte {
 		anchor = p
 	}
 	s.next = min(max(end, 0)-origin, s.most)
-	return w.Finish()
+	if err != nil {
+		return dst, err
+	}
+	return w.Finish(), nil
 }
 
 // entry is where to look first for the bytes v, in a table of a size. It must

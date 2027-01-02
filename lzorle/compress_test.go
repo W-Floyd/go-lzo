@@ -5,6 +5,7 @@ package lzorle
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"sync"
@@ -29,7 +30,7 @@ var written = []lzotest.Example{
 func TestWritten(t *testing.T) {
 	lzotest.Examples(t, Decompress, written)
 	for _, e := range written {
-		if got, want := Compress(nil, e.Output(t)), e.Input(t); !bytes.Equal(got, want) {
+		if got, want := lzotest.Must(Compress(context.Background(), nil, e.Output(t))), e.Input(t); !bytes.Equal(got, want) {
 			t.Errorf("%s: % x, want % x", e.Name, got, want)
 		}
 	}
@@ -44,7 +45,7 @@ func TestLiteralSize(t *testing.T) {
 		case n > 238:
 			want = n + 7 + (n-19)/255
 		}
-		if got := len(Compress(nil, lzotest.NonZero(lzotest.NewRNG(1), nil, n))); got != want {
+		if got := len(lzotest.Must(Compress(context.Background(), nil, lzotest.NonZero(lzotest.NewRNG(1), nil, n)))); got != want {
 			t.Errorf("%d literals take %d bytes, want %d", n, got, want)
 		}
 	}
@@ -74,7 +75,7 @@ func TestRoundTrip(t *testing.T) {
 func checkRoundTrip(t *testing.T, in lzotest.Input) {
 	t.Helper()
 	prefix := []byte("kept")
-	out := Compress(prefix, in.Data)
+	out := lzotest.Must(Compress(context.Background(), prefix, in.Data))
 	if !bytes.HasPrefix(out, prefix) {
 		t.Fatalf("%s: lost the start of dst", in.Name)
 	}
@@ -96,7 +97,7 @@ func TestConcurrent(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for _, in := range all {
-				back, err := Decompress(nil, Compress(nil, in.Data), len(in.Data))
+				back, err := Decompress(nil, lzotest.Must(Compress(context.Background(), nil, in.Data)), len(in.Data))
 				if err != nil || !bytes.Equal(back, in.Data) {
 					t.Errorf("%s: does not round trip: %v", in.Name, err)
 				}
@@ -108,8 +109,8 @@ func TestConcurrent(t *testing.T) {
 
 func TestAllocations(t *testing.T) {
 	src := lzotest.ZeroRuns(lzotest.NewRNG(0), 60000)
-	dst := Compress(nil, src)
-	if n := testing.AllocsPerRun(100, func() { dst = Compress(dst[:0], src) }); n != 0 {
+	dst := lzotest.Must(Compress(context.Background(), nil, src))
+	if n := testing.AllocsPerRun(100, func() { dst = lzotest.Must(Compress(context.Background(), dst[:0], src)) }); n != 0 {
 		t.Errorf("%v allocations per call", n)
 	}
 }

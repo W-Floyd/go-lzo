@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 
 	anchore "github.com/anchore/go-lzo"
@@ -33,8 +34,19 @@ type decompressor struct {
 	f    func(dst, src []byte) ([]byte, error)
 }
 
-func ours(level int) func(dst, src []byte) []byte {
-	return func(dst, src []byte) []byte { return lzo1x.Compress(dst[:0], src, level) }
+func must(out []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
+func own(f func(ctx context.Context, dst, src []byte) ([]byte, error)) func(dst, src []byte) []byte {
+	return func(dst, src []byte) []byte { return must(f(context.Background(), dst[:0], src)) }
+}
+
+func ownLevel(f func(ctx context.Context, dst, src []byte, level int) ([]byte, error), level int) func(dst, src []byte) []byte {
+	return func(dst, src []byte) []byte { return must(f(context.Background(), dst[:0], src, level)) }
 }
 
 func raskyLevel(level int) func(dst, src []byte) []byte {
@@ -53,17 +65,17 @@ func woozymastaLevel(level int) func(dst, src []byte) []byte {
 }
 
 var compressors = []compressor{
-	{"ours 999/1", ours(1)},
-	{"ours 999/8", ours(8)},
-	{"ours 1", func(dst, src []byte) []byte { return lzo1x.Compress1(dst[:0], src) }},
-	{"ours 1(11)", func(dst, src []byte) []byte { return lzo1x.Compress1v11(dst[:0], src) }},
-	{"ours 1(12)", func(dst, src []byte) []byte { return lzo1x.Compress1v12(dst[:0], src) }},
-	{"ours 1(15)", func(dst, src []byte) []byte { return lzo1x.Compress1v15(dst[:0], src) }},
-	{"ours Linux", func(dst, src []byte) []byte { return lzo1x.CompressLinux(dst[:0], src) }},
-	{"ours LinuxOld", func(dst, src []byte) []byte { return lzo1x.CompressLinuxOld(dst[:0], src) }},
-	{"ours 1(11)Old", func(dst, src []byte) []byte { return lzo1x.Compress1v11Old(dst[:0], src) }},
-	{"ours 1(12)Old", func(dst, src []byte) []byte { return lzo1x.Compress1v12Old(dst[:0], src) }},
-	{"ours 1(15)Old", func(dst, src []byte) []byte { return lzo1x.Compress1v15Old(dst[:0], src) }},
+	{"ours 999/1", ownLevel(lzo1x.Compress, 1)},
+	{"ours 999/8", ownLevel(lzo1x.Compress, 8)},
+	{"ours 1", own(lzo1x.Compress1)},
+	{"ours 1(11)", own(lzo1x.Compress1v11)},
+	{"ours 1(12)", own(lzo1x.Compress1v12)},
+	{"ours 1(15)", own(lzo1x.Compress1v15)},
+	{"ours Linux", own(lzo1x.CompressLinux)},
+	{"ours LinuxOld", own(lzo1x.CompressLinuxOld)},
+	{"ours 1(11)Old", own(lzo1x.Compress1v11Old)},
+	{"ours 1(12)Old", own(lzo1x.Compress1v12Old)},
+	{"ours 1(15)Old", own(lzo1x.Compress1v15Old)},
 	{"rasky 1", func(_, src []byte) []byte { return rasky.Compress1X(src) }},
 	{"rasky 999/1", raskyLevel(1)},
 	{"rasky 999/8", raskyLevel(8)},
@@ -123,18 +135,18 @@ func formats() []format {
 		return func(dst, src []byte) ([]byte, error) { return f(dst[:0], src, len(dst)) }
 	}
 	rle := format{name: "LZO-RLE",
-		ours:          []compressor{{"rle", func(dst, src []byte) []byte { return lzorle.Compress(dst[:0], src) }}},
+		ours:          []compressor{{"rle", own(lzorle.Compress)}},
 		decompressors: []decompressor{{"ours", into(lzorle.Decompress)}}}
 	y := format{name: "LZO1Y",
-		ours:          []compressor{{"1", func(dst, src []byte) []byte { return lzo1y.Compress1(dst[:0], src) }}},
+		ours:          []compressor{{"1", own(lzo1y.Compress1)}},
 		theirs:        []compressor{{"1", liblzo2Other('y', 0)}},
 		decompressors: []decompressor{{"ours", into(lzo1y.Decompress)}, {"liblzo2", liblzo2DecompressOther('y')}}}
 	z := format{name: "LZO1Z",
 		decompressors: []decompressor{{"ours", into(lzo1z.Decompress)}, {"liblzo2", liblzo2DecompressOther('z')}}}
 	for level := 1; level <= 9; level++ {
 		name := fmt.Sprintf("999/%d", level)
-		y.ours = append(y.ours, compressor{name, func(dst, src []byte) []byte { return lzo1y.Compress(dst[:0], src, level) }})
-		z.ours = append(z.ours, compressor{name, func(dst, src []byte) []byte { return lzo1z.Compress(dst[:0], src, level) }})
+		y.ours = append(y.ours, compressor{name, ownLevel(lzo1y.Compress, level)})
+		z.ours = append(z.ours, compressor{name, ownLevel(lzo1z.Compress, level)})
 		y.theirs = append(y.theirs, compressor{name, liblzo2Other('y', level)})
 		z.theirs = append(z.theirs, compressor{name, liblzo2Other('z', level)})
 	}
@@ -144,7 +156,7 @@ func formats() []format {
 var dictFormats = []struct {
 	name       string
 	letter     byte
-	compress   func(dst, src, dict []byte, level int) []byte
+	compress   func(ctx context.Context, dst, src, dict []byte, level int) ([]byte, error)
 	decompress func(dst, src, dict []byte, limit int) ([]byte, error)
 }{
 	{"LZO1X", 'x', lzo1x.CompressDict, lzo1x.DecompressDict},

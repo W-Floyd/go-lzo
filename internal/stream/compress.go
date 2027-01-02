@@ -4,6 +4,7 @@
 package stream
 
 import (
+	"context"
 	"encoding/binary"
 	"math"
 	"math/bits"
@@ -33,14 +34,17 @@ type (
 // LZO1X-1, or LZO-RLE, which also has a different block size. The library's
 // LZO1X-1 compressors are the same with other tables, and LZO1Y-1 writes the
 // matches of LZO1X-1 in its own way. There is none for LZO1Z.
-func Compress[T table](dst, src []byte, blockSize int, format Format) []byte {
+//
+// If ctx is done, it returns dst as given and the context's error.
+func Compress[T table](ctx context.Context, dst, src []byte, blockSize int, format Format) ([]byte, error) {
 	w := Writer{Out: dst, Src: src, Y: format == LZO1Y}
 	pool := &pools[bits.Len(uint(len(*new(T))))-12]
 	s, _ := pool.Get().(*stamps[T])
 	if s == nil {
 		s = new(stamps[T])
 	}
-	for start := 0; len(src)-start > blockMargin; {
+	err := ctx.Err()
+	for start := 0; err == nil && len(src)-start > blockMargin; err = ctx.Err() {
 		n := min(blockSize, len(src)-start)
 		if start-w.Done+n < minScan {
 			break
@@ -49,7 +53,10 @@ func Compress[T table](dst, src []byte, blockSize int, format Format) []byte {
 		start += n
 	}
 	pool.Put(s)
-	return w.Finish()
+	if err != nil {
+		return dst, err
+	}
+	return w.Finish(), nil
 }
 
 // stamps is a table whose entries are offsets plus base, or if they are below

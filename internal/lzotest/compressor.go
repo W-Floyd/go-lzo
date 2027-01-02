@@ -5,6 +5,7 @@ package lzotest
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -18,7 +19,7 @@ import (
 // environment variable Oracle.
 type Compressor struct {
 	Name     string
-	Compress func(dst, src []byte) []byte
+	Compress compress
 	Block    int // size of the blocks it works in, where inputs should have edges, or 0
 	Oracle   string
 	Program  string   // its name in Oracle, if that is a directory
@@ -26,14 +27,27 @@ type Compressor struct {
 
 	// CompressDict is instead of Compress, for inputs with a dictionary. The
 	// oracle then gets [u32le n][n bytes] of that before each input.
-	CompressDict func(dst, src, dict []byte) []byte
+	CompressDict func(ctx context.Context, dst, src, dict []byte) ([]byte, error)
+}
+
+// Must is for a compressor whose context is never done.
+func Must(out []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
+// Pack is Compress without a context.
+func (c Compressor) Pack(dst, src []byte) []byte {
+	return Must(c.Compress(context.Background(), dst, src))
 }
 
 func (c Compressor) run(dst []byte, in Input) []byte {
 	if c.CompressDict != nil {
-		return c.CompressDict(dst, in.Data, in.Dict)
+		return Must(c.CompressDict(context.Background(), dst, in.Data, in.Dict))
 	}
-	return c.Compress(dst, in.Data)
+	return c.Pack(dst, in.Data)
 }
 
 func (c Compressor) ask(t testing.TB, all []Input) [][]byte {
@@ -156,7 +170,7 @@ func Stamps(t *testing.T, name string, all []Input, scanner func(most int) compr
 		for _, most := range []int{50000, 70000} {
 			few := scanner(most)
 			for _, in := range all {
-				if !bytes.Equal(few(nil, in.Data), scanner(1<<30)(nil, in.Data)) {
+				if !bytes.Equal(Must(few(t.Context(), nil, in.Data)), Must(scanner(1<<30)(t.Context(), nil, in.Data))) {
 					t.Errorf("%s: differs with stamps up to %d", in.Name, most)
 				}
 			}
@@ -226,7 +240,7 @@ func BenchmarkDecompress(b *testing.B, c Compressor, decompress decompress) {
 		var packed [][]byte
 		longest := 0
 		for _, src := range set.All {
-			packed = append(packed, c.Compress(nil, src))
+			packed = append(packed, c.Pack(nil, src))
 			longest = max(longest, len(src))
 		}
 		b.Run(set.Name, func(b *testing.B) {
@@ -253,7 +267,7 @@ func Benchmark(b *testing.B, c Compressor) {
 			var dst []byte
 			for b.Loop() {
 				for _, src := range set.All {
-					dst = c.Compress(dst[:0], src)
+					dst = c.Pack(dst[:0], src)
 				}
 			}
 		})
