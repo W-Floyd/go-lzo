@@ -102,6 +102,13 @@ var refusals = []Example{
 	{Name: "cut after the run of P2", In: "01 61 62 63 64 | 4d 00 65 | 00 00 | 01 77 78 79 7a", Err: stream.ErrTruncated},
 }
 
+// NoContext is an optimizer that is never canceled.
+func NoContext(optimize func(ctx context.Context, dst, src []byte, limit int) ([]byte, error)) decompress {
+	return func(dst, src []byte, limit int) ([]byte, error) {
+		return optimize(context.Background(), dst, src, limit)
+	}
+}
+
 // Optimize checks an optimizer against examples, and that it refuses the faulty
 // ones of its decoder.
 func Optimize(t *testing.T, optimize, decompress decompress, format streamtest.Format, examples []Example) {

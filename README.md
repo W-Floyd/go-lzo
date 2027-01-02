@@ -73,7 +73,7 @@ block, err := lzo1x.DecompressDict(nil, out, dict, 4096)
 block to decode faster, at the same size. lzop 1.04 does this to its levels 7 to 9.
 
 ```go
-out, err := lzo1x.Optimize(nil, packed, len(block)) // of lzo1x.Compress at level 9
+out, err := lzo1x.Optimize(ctx, nil, packed, len(block)) // of lzo1x.Compress at level 9
 ```
 
 Package `lzo`, at the root, has all of these as values of one type, `Encoder`, and finds

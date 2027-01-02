@@ -3,22 +3,34 @@
 
 package stream
 
+import "context"
+
+// optimizeStride is how much output is between two looks at the context.
+const optimizeStride = 64 << 10
+
 // Optimize appends src as LZO1X's or LZO1Y's optimizer rewrites it. plain must be
-// what src decodes to without an error: src is not checked again.
-func Optimize(dst, src, plain []byte, format Format) []byte {
-	start := len(dst)
-	dst = append(dst, src...)
-	b := dst[start:]
+// what src decodes to without an error: src is not checked again. If ctx is done, it
+// returns dst as given and the context's error.
+func Optimize(ctx context.Context, dst, src, plain []byte, format Format) ([]byte, error) {
+	out := append(dst, src...)
+	b := out[len(dst):]
 	// The run or tail before b[i] is of run literals and ends at plain[n]. One
 	// of these is set, or neither for a run of the first byte, which stays:
 	head := -1  // where the run's opcode is
 	count := -1 // where the tail's length is
 	i, n, run := 0, 0, 0
+	look := 0 // the n from which on to look at ctx
 	if b[0] > 17 {
 		run = int(b[0]) - 17
 		i, n = 1+run, run
 	}
 	for {
+		if n >= look {
+			if err := ctx.Err(); err != nil {
+				return dst, err
+			}
+			look = n + optimizeStride
+		}
 		op := int(b[i])
 		if op < 16 && run == 0 {
 			head, count = i, -1
@@ -52,7 +64,7 @@ func Optimize(dst, src, plain []byte, format Format) []byte {
 			}
 			next = at + 2
 			if op == 17 && b[at] == 0 && b[at+1] == 0 {
-				return dst
+				return out, nil
 			}
 			joins = length == 3 && count >= 0
 		case run < 4:

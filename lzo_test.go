@@ -44,7 +44,7 @@ func want() map[Encoder]compressFunc {
 	}
 	for l := 7; l <= 9; l++ {
 		m[Encoder{Level: l, Optimized: true}] = func(ctx context.Context, dst, src []byte) ([]byte, error) {
-			return lzo1x.Optimize(dst, lzotest.Must(lzo1x.Compress(ctx, nil, src, l)), len(src))
+			return lzo1x.Optimize(ctx, dst, lzotest.Must(lzo1x.Compress(ctx, nil, src, l)), len(src))
 		}
 	}
 	for _, b := range []struct {
@@ -288,6 +288,17 @@ func TestCompressCancelled(t *testing.T) {
 	} {
 		rows = append(rows, row{name + " with a dictionary", func() compressFunc {
 			return func(ctx context.Context, dst, src []byte) ([]byte, error) { return f(ctx, dst, src, dict, 8) }
+		}})
+	}
+	for name, f := range map[string]struct {
+		compress func(ctx context.Context, dst, src []byte, level int) ([]byte, error)
+		optimize func(ctx context.Context, dst, src []byte, limit int) ([]byte, error)
+	}{"LZO1X": {lzo1x.Compress, lzo1x.Optimize}, "LZO1Y": {lzo1y.Compress, lzo1y.Optimize}} {
+		packed := lzotest.Must(f.compress(t.Context(), nil, src, 9))
+		rows = append(rows, row{name + " Optimize", func() compressFunc {
+			return func(ctx context.Context, dst, src []byte) ([]byte, error) {
+				return f.optimize(ctx, dst, packed, len(src))
+			}
 		}})
 	}
 	for _, r := range rows {

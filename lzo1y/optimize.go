@@ -3,7 +3,11 @@
 
 package lzo1y
 
-import "github.com/W-Floyd/go-lzo/internal/stream"
+import (
+	"context"
+
+	"github.com/W-Floyd/go-lzo/internal/stream"
+)
 
 // Optimize appends the block src to dst as lzo1y_optimize rewrites it, and
 // returns the extended slice. The result has the same size and expands to the
@@ -16,10 +20,16 @@ import "github.com/W-Floyd/go-lzo/internal/stream"
 // returns dst as given, for ErrTrailing too. The spare capacity of dst must not
 // overlap src. Memory use follows the size of the data. Optimize is safe for
 // concurrent use.
-func Optimize(dst, src []byte, limit int) ([]byte, error) {
+//
+// It stops soon after ctx is done, and then returns dst as given and the context's
+// error. It does not look at ctx while it decodes src, which Decompress does first.
+func Optimize(ctx context.Context, dst, src []byte, limit int) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return dst, err
+	}
 	plain, err := Decompress(nil, src, limit)
 	if err != nil {
 		return dst, err
 	}
-	return stream.Optimize(dst, src, plain, stream.LZO1Y), nil
+	return stream.Optimize(ctx, dst, src, plain, stream.LZO1Y)
 }

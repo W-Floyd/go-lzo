@@ -55,7 +55,7 @@ func ExampleOptimize() {
 	if err != nil {
 		panic(err)
 	}
-	faster, err := lzo1x.Optimize(nil, packed, len(block))
+	faster, err := lzo1x.Optimize(context.Background(), nil, packed, len(block))
 	fmt.Println(len(faster) == len(packed), err)
 	// Output: true <nil>
 }

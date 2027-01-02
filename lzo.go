@@ -234,7 +234,7 @@ func (b Build) numbered() bool { return b >= Build205AMD64 && b <= BuildGeneric 
 
 func (e Encoder) find999() compressFunc {
 	var compress func(ctx context.Context, dst, src []byte, level int) ([]byte, error)
-	var optimize func(dst, src []byte, limit int) ([]byte, error)
+	var optimize func(ctx context.Context, dst, src []byte, limit int) ([]byte, error)
 	switch e.Format {
 	case LZO1X:
 		compress, optimize = lzo1x.Compress, lzo1x.Optimize
@@ -252,11 +252,7 @@ func (e Encoder) find999() compressFunc {
 			if err != nil {
 				return dst, err
 			}
-			dst, err = optimize(dst, packed, len(src))
-			if err != nil {
-				panic(err) // it is our own output
-			}
-			return dst, nil
+			return optimize(ctx, dst, packed, len(src))
 		}
 	}
 	return func(ctx context.Context, dst, src []byte) ([]byte, error) { return compress(ctx, dst, src, e.Level) }
